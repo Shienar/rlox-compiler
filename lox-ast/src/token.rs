@@ -1,0 +1,261 @@
+use std::{str, sync};
+use core::fmt;
+use std::collections;
+use crate::lox;
+
+static KEYWORDS_MAP: sync::LazyLock<collections::HashMap<&'static str, TokenType>> = sync::LazyLock::new(|| {
+    collections::HashMap::from([
+        ("and", TokenType::AND),
+        ("class", TokenType::CLASS),
+        ("else", TokenType::ELSE),
+        ("false", TokenType::FALSE),
+        ("for", TokenType::FOR),
+        ("fun", TokenType::FUN),
+        ("if", TokenType::IF),
+        ("nil", TokenType::NIL),
+        ("or", TokenType::OR),
+        ("print", TokenType::PRINT),
+        ("return", TokenType::RETURN),
+        ("super", TokenType::SUPER),
+        ("this", TokenType::THIS),
+        ("true", TokenType::TRUE),
+        ("var", TokenType::VAR),
+        ("while", TokenType::WHILE),
+    ])
+});
+
+#[derive(Debug, Clone, Copy)]
+#[allow(non_camel_case_types)]
+pub enum TokenType {
+    // Single-character tokens.
+    LEFT_PAREN, RIGHT_PAREN, LEFT_BRACE, RIGHT_BRACE,
+    COMMA, DOT, MINUS, PLUS, SEMICOLON, SLASH, STAR,
+
+    // One or two character tokens.
+    BANG, BANG_EQUAL,
+    EQUAL, EQUAL_EQUAL,
+    GREATER, GREATER_EQUAL,
+    LESS, LESS_EQUAL,
+
+    // Literals.
+    IDENTIFIER, STRING, NUMBER,
+
+    // Keywords.
+    AND, CLASS, ELSE, FALSE, FUN, FOR, IF, NIL, OR,
+    PRINT, RETURN, SUPER, THIS, TRUE, VAR, WHILE,
+
+    EOF
+}
+
+impl fmt::Display for TokenType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:?}", self)
+    }
+}
+
+pub enum LiteralType {
+    String(String),
+    Number(f64),
+    Bool(bool),
+    Nil,
+    None
+}
+
+impl fmt::Display for LiteralType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LiteralType::Bool(b) => write!(f, "{}", b),
+            LiteralType::Number(n) => write!(f, "{}", n),
+            LiteralType::String(s) => write!(f, "{}", s),
+            LiteralType::Nil => write!(f, "Nil"),
+            LiteralType::None => write!(f, "")
+        }
+
+    }
+}
+
+pub struct Token {
+    kind: TokenType,
+    lexeme: String,
+    literal: LiteralType,
+    line: i32,
+}
+
+impl Token {
+    pub fn new(kind: TokenType, lexeme: String, literal: LiteralType, line: i32) -> Self {
+        Self {
+            kind,
+            lexeme,
+            literal,
+            line
+        }
+    }
+}
+
+impl fmt::Display for Token {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} {} {}", self.kind, self.lexeme, self.literal)
+    }
+}
+
+pub struct Scanner<'a>{
+    compiler: &'a mut lox::Lox,
+    source: Vec<char>,
+    tokens: Vec<Token>,
+    start: usize,
+    current: usize,
+    line: i32,
+}
+
+impl<'a> Scanner<'a> {
+    pub fn new(compiler : &'a mut lox::Lox, source: Vec<char>) -> Self {
+        Self {
+            compiler,
+            source,
+            tokens: Vec::new(),
+            start: 0,
+            current: 0,
+            line: 1,
+        }
+    }
+
+    fn add_token(&mut self, kind: TokenType, literal: LiteralType) {
+        let text : String = self.source[self.start..self.current].iter().collect();
+        self.tokens.push(Token::new(kind, text, literal, self.line));
+    }
+
+    fn match_token(&mut self, expected: char) -> bool {
+        if let Some(c) = self.source.get(self.current) {
+            if *c != expected {
+                return false;
+            }
+        } else {
+            return false;
+        }
+
+        self.current += 1;
+        return true;
+    }
+
+    fn scan_string(&mut self) {
+        while let Some(c) = self.source.get(self.current) && *c != '"' {
+            if *c == '\n' {
+                self.line += 1;
+            }
+
+            self.current += 1;
+        }
+
+        if self.current >= self.source.len() {
+            self.compiler.error(self.line, "Unterminated String");
+        }
+
+        self.start += 1;
+        let substr : String = self.source[self.start..self.current].iter().collect();
+        self.add_token(TokenType::STRING, LiteralType::String(substr));
+
+        self.current += 1; // index of character after closing "
+    }
+
+    fn scan_digit(&mut self) {
+        while let Some(c) = self.source.get(self.current) && *c >= '0' && *c <= '9' {
+            self.current += 1;
+        }
+
+        if let Some(c1) = self.source.get(self.current)  && *c1 == '.' && let Some(c2) = self.source.get(self.current + 1) && *c2 >= '0' && *c2 <= '9'{
+            self.current += 1; //Consume '.'
+
+            while let Some(c) = self.source.get(self.current) && *c >= '0' && *c <= '9' {
+                self.current += 1;
+            }
+        }
+
+        let num: f64 = self.source[self.start..self.current].into_iter().collect::<String>().parse().unwrap();
+        self.add_token(TokenType::NUMBER, LiteralType::Number(num));
+    }
+
+    fn scan_identifier(&mut self) {
+        while let Some(c) = self.source.get(self.current) && c.is_alphanumeric() {
+            self.current += 1;
+        }
+
+        let substr : String = self.source[self.start..self.current].iter().collect();
+        if let Some(kind) = KEYWORDS_MAP.get(substr.as_str()) {
+            self.add_token(*kind, LiteralType::None);
+        } else {
+            self.add_token(TokenType::IDENTIFIER, LiteralType::None);
+        }
+    }
+
+    fn scan_token(&mut self) {
+        if let Some(c) = self.source.get(self.current) {
+            self.current += 1;
+            match c {
+                '(' => self.add_token(TokenType::LEFT_PAREN, LiteralType::None),
+                ')' => self.add_token(TokenType::RIGHT_PAREN, LiteralType::None),
+                '{' => self.add_token(TokenType::LEFT_BRACE, LiteralType::None),
+                '}' => self.add_token(TokenType::RIGHT_BRACE, LiteralType::None),
+                ',' => self.add_token(TokenType::COMMA, LiteralType::None),
+                '.' => self.add_token(TokenType::DOT, LiteralType::None),
+                '-' => self.add_token(TokenType::MINUS, LiteralType::None),
+                '+' => self.add_token(TokenType::PLUS, LiteralType::None),
+                ';' => self.add_token(TokenType::SEMICOLON, LiteralType::None),
+                '*' => self.add_token(TokenType::STAR, LiteralType::None),
+                '!' => {
+                    let token : TokenType = if self.match_token('=') { TokenType::BANG_EQUAL } else { TokenType::BANG };
+                    self.add_token(token, LiteralType::None);
+                },
+                '=' => {
+                    let token : TokenType = if self.match_token('=') { TokenType::EQUAL_EQUAL } else { TokenType::EQUAL };
+                    self.add_token(token, LiteralType::None);
+                },
+                '<' => {
+                    let token : TokenType = if self.match_token('=') { TokenType::LESS_EQUAL } else { TokenType::LESS };
+                    self.add_token(token, LiteralType::None);
+                },
+                '>' => {
+                    let token : TokenType = if self.match_token('=') { TokenType::GREATER_EQUAL } else { TokenType::GREATER };
+                    self.add_token(token, LiteralType::None);
+                },
+                '/' => {
+                    if self.match_token('/') {
+                        //Comments
+                        while let Some(c) = self.source.get(self.current) {
+                            self.current += 1;
+                            match c {
+                                '\n' => break,
+                                _ => ()
+                            }
+                        }
+                    } else {
+                        self.add_token(TokenType::SLASH, LiteralType::None)
+                    }
+                }
+                ' ' | '\r' | '\t' => (),
+                '\n' => self.line += 1,
+                '"' => self.scan_string(),
+                '0'..='9' => self.scan_digit(),
+                _ => {
+                    if c.is_alphabetic() {
+                        self.scan_identifier();
+                    } else {
+                        self.compiler.error(self.line, "Unexpected character")
+                    }
+                }
+            }
+        }
+
+    }
+
+    pub fn scan_tokens(&mut self) -> &Vec<Token> {
+        self.tokens.clear();
+        while self.current < self.source.len() {
+            self.start = self.current;
+            self.scan_token();
+        }
+
+        self.start = self.current;
+        self.add_token(TokenType::EOF, LiteralType::None);
+        &self.tokens
+    }
+}
