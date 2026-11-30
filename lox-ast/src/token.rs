@@ -24,7 +24,7 @@ static KEYWORDS_MAP: sync::LazyLock<collections::HashMap<&'static str, TokenType
     ])
 });
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[allow(non_camel_case_types)]
 pub enum TokenType {
     // Single-character tokens.
@@ -53,6 +53,7 @@ impl fmt::Display for TokenType {
     }
 }
 
+#[derive(Debug, Clone)]
 pub enum LiteralType {
     String(String),
     Number(f64),
@@ -68,12 +69,13 @@ impl fmt::Display for LiteralType {
             LiteralType::Number(n) => write!(f, "{}", n),
             LiteralType::String(s) => write!(f, "{}", s),
             LiteralType::Nil => write!(f, "Nil"),
-            LiteralType::None => write!(f, "")
+            LiteralType::None => write!(f, "()")
         }
 
     }
 }
 
+#[derive(Debug, Clone)]
 pub struct Token {
     kind: TokenType,
     lexeme: String,
@@ -91,8 +93,20 @@ impl Token {
         }
     }
 
+    pub fn get_kind(&self) -> TokenType {
+        self.kind
+    }
+
     pub fn get_lexeme(&self) -> String {
         self.lexeme.clone()
+    }
+
+    pub fn get_literal(&self) -> LiteralType {
+        self.literal.clone()
+    }
+
+    pub fn get_line(&self) -> i32 {
+        self.line
     }
 }
 
@@ -251,7 +265,7 @@ impl<'a> Scanner<'a> {
 
     }
 
-    pub fn scan_tokens(&mut self) -> &Vec<Token> {
+    pub fn scan_tokens(&mut self) -> Vec<Token> {
         self.tokens.clear();
         while self.current < self.source.len() {
             self.start = self.current;
@@ -260,6 +274,6 @@ impl<'a> Scanner<'a> {
 
         self.start = self.current;
         self.add_token(TokenType::EOF, LiteralType::None);
-        &self.tokens
+        self.tokens.clone()
     }
 }

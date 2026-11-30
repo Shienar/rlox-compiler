@@ -1,5 +1,6 @@
 use crate::token;
 
+#[derive(Debug)]
 pub enum Expr {
     Binary {
         left: Box<Expr>,
@@ -24,14 +25,14 @@ fn parenthesize(name: String, expressions: &[&Box<Expr>]) -> String {
 
     for expr in expressions {
         result.push(' ');
-        result.push_str(&ast_print_as_lisp(&expr));
+        result.push_str(&ast_format_as_lisp(&expr));
     }
     result.push(')');
     result
 }
 
 /// abstract syntax tree printout
-pub fn ast_print_as_lisp(expr: &Expr) -> String {
+pub fn ast_format_as_lisp(expr: &Expr) -> String {
     match expr {
         Expr::Binary { left, operator, right} => parenthesize(operator.get_lexeme(), &[left, right]),
         Expr::Grouping { expression} => parenthesize(String::from("group"), &[expression]),

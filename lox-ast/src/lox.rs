@@ -1,7 +1,9 @@
 use std::fs;
 use std::io;
 use std::io::Write;
+use crate::ast;
 use crate::token;
+use crate::parser::Parser;
 
 pub struct Lox {
     has_error: bool
@@ -14,11 +16,23 @@ impl Lox {
         }
     }
 
-    fn run(&mut self, char_list : Vec<char>) {
+    fn get_tokens(&mut self, char_list : Vec<char>) -> Vec<token::Token> {
         let mut scanner : token::Scanner = token::Scanner::new(self, char_list);
-        let token_list = scanner.scan_tokens();
-        for tok in token_list {
-            println!("{tok}");
+        scanner.scan_tokens()
+    }
+    fn parse_tokens(&mut self, token_list : Vec<token::Token>) -> Box<ast::Expr> {
+        let mut parser: Parser = Parser::new(self, token_list);
+        parser.parse()
+    }
+
+    fn run(&mut self, char_list : Vec<char>) {
+        self.has_error = false;
+
+        let token_list = self.get_tokens(char_list);
+        let expr = self.parse_tokens(token_list);
+
+        if self.has_error == false {
+            println!("{}", ast::ast_format_as_lisp(&expr))
         }
     }
 
@@ -43,6 +57,15 @@ impl Lox {
 
     pub fn error(&mut self, line: i32, message: &str) {
         self.report(line, "", message);
+    }
+
+    pub fn error_from_token(&mut self, token: token::Token, message: &str) {
+        if token.get_kind() == token::TokenType::EOF {
+            self.report(token.get_line(), " at end", message);
+        } else {
+            let location : String = String::from("at {") + token.get_lexeme().as_str() + String::from("'").as_str();
+            self.report(token.get_line(), location.as_str(), message);
+        }
     }
 
     pub fn report(&mut self, line: i32, location: &str, message: &str) {
