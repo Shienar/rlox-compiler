@@ -4,15 +4,34 @@ use std::io::Write;
 use crate::ast;
 use crate::token;
 use crate::parser::Parser;
+use crate::interpreter;
+
+pub struct LoxParseError;
+
+pub struct LoxRuntimeError {
+    token: token::Token,
+    msg: String,
+}
+
+impl LoxRuntimeError {
+    pub fn new(token: token::Token, msg: String) -> Self {
+        Self {
+            token,
+            msg
+        }
+    }
+}
 
 pub struct Lox {
-    has_error: bool
+    had_error: bool,
+    had_runtime_error: bool
 }
 
 impl Lox {
     pub fn new() -> Self {
         Self {
-            has_error: false
+            had_error: false,
+            had_runtime_error: false,
         }
     }
 
@@ -26,13 +45,13 @@ impl Lox {
     }
 
     fn run(&mut self, char_list : Vec<char>) {
-        self.has_error = false;
+        self.had_error = false;
 
         let token_list = self.get_tokens(char_list);
         let expr = self.parse_tokens(token_list);
 
-        if self.has_error == false {
-            println!("{}", ast::ast_format_as_lisp(&expr))
+        if self.had_error == false {
+            interpreter::interpret(&expr, self);
         }
     }
 
@@ -68,8 +87,13 @@ impl Lox {
         }
     }
 
+    pub fn runtime_error(&mut self, e: LoxRuntimeError) {
+        println!("{}\n[line {}]", e.msg, e.token.get_line());
+        self.had_runtime_error = true;
+    }
+
     pub fn report(&mut self, line: i32, location: &str, message: &str) {
         println!("[{line}] Error{location}: {message}");
-        self.has_error = true;
+        self.had_error = true;
     }
 }

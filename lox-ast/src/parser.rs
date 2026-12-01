@@ -2,7 +2,6 @@ use crate::token::{Token, TokenType, LiteralType};
 use crate::ast::Expr;
 use crate::lox;
 
-pub struct LoxParseError;
 
 pub struct Parser<'a> {
     compiler: &'a mut lox::Lox,
@@ -21,7 +20,7 @@ impl<'a> Parser<'a> {
 
     fn match_token_type(&mut self, token_types: &[TokenType]) -> bool {
         for token_type in token_types {
-            if (self.check(token_type)) {
+            if self.check(token_type) {
                 _ = self.advance();
                 return true;
             }
@@ -57,11 +56,11 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn expression(&mut self) -> Result<Box<Expr>, LoxParseError> {
+    fn expression(&mut self) -> Result<Box<Expr>, lox::LoxParseError> {
         self.equality()
     }
 
-    fn equality(&mut self) -> Result<Box<Expr>, LoxParseError> {
+    fn equality(&mut self) -> Result<Box<Expr>, lox::LoxParseError> {
         let mut left: Box<Expr> = self.comparison()?;
 
         while self.match_token_type(&[TokenType::BANG_EQUAL, TokenType::EQUAL_EQUAL]) {
@@ -73,7 +72,7 @@ impl<'a> Parser<'a> {
         Ok(left)
     }
 
-    fn comparison(&mut self) -> Result<Box<Expr>, LoxParseError> {
+    fn comparison(&mut self) -> Result<Box<Expr>, lox::LoxParseError> {
         let mut left: Box<Expr> = self.term()?;
 
         while self.match_token_type(&[TokenType::GREATER_EQUAL, TokenType::GREATER, TokenType::LESS_EQUAL, TokenType::LESS]) {
@@ -85,7 +84,7 @@ impl<'a> Parser<'a> {
         Ok(left)
     }
 
-    fn term(&mut self) -> Result<Box<Expr>, LoxParseError> {
+    fn term(&mut self) -> Result<Box<Expr>, lox::LoxParseError> {
         let mut left: Box<Expr> = self.factor()?;
 
         while self.match_token_type(&[TokenType::MINUS, TokenType::PLUS]) {
@@ -97,7 +96,7 @@ impl<'a> Parser<'a> {
         Ok(left)
     }
 
-    fn factor(&mut self) -> Result<Box<Expr>, LoxParseError> {
+    fn factor(&mut self) -> Result<Box<Expr>, lox::LoxParseError> {
         let mut left: Box<Expr> = self.unary()?;
 
         while self.match_token_type(&[TokenType::SLASH, TokenType::STAR]) {
@@ -109,7 +108,7 @@ impl<'a> Parser<'a> {
         Ok(left)
     }
 
-    fn unary(&mut self) -> Result<Box<Expr>, LoxParseError> {
+    fn unary(&mut self) -> Result<Box<Expr>, lox::LoxParseError> {
         if self.match_token_type(&[TokenType::BANG, TokenType::MINUS]) {
             let operator: Token = self.previous().unwrap().clone();
             let right: Box<Expr> = self.unary()?;
@@ -119,7 +118,7 @@ impl<'a> Parser<'a> {
         self.primary()
     }
 
-    fn primary(&mut self) -> Result<Box<Expr>, LoxParseError> {
+    fn primary(&mut self) -> Result<Box<Expr>, lox::LoxParseError> {
         if self.match_token_type(&[TokenType::FALSE]) {
             return Ok(Box::new(Expr::Literal { value: LiteralType::Bool(false) }))
         } else if self.match_token_type(&[TokenType::TRUE]) {
@@ -135,16 +134,16 @@ impl<'a> Parser<'a> {
             self.consume(&TokenType::RIGHT_PAREN, "Expect ')' after expression.")?;
             return Ok(Box::new(Expr::Grouping { expression: expr }));
         }
-        Err(LoxParseError)
+        Err(lox::LoxParseError)
     }
 
-    fn consume(&mut self, token_type: &TokenType, msg: &str) -> Result<Option<&Token>, LoxParseError> {
+    fn consume(&mut self, token_type: &TokenType, msg: &str) -> Result<Option<&Token>, lox::LoxParseError> {
         if self.check(token_type) {
             return Ok(self.advance());
         }
 
         self.compiler.error_from_token(self.peek().unwrap().clone(), msg);
-        Err(LoxParseError)
+        Err(lox::LoxParseError)
     }
 
     fn synchronize(&mut self) {

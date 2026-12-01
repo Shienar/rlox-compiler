@@ -5,6 +5,7 @@ mod lox;
 mod token;
 mod ast;
 mod parser;
+mod interpreter;
 
 fn main() {
     let args: Vec<String> = env::args().collect();
