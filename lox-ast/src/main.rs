@@ -1,11 +1,13 @@
 use std::env;
 use std::process;
+use crate::lox::Lox;
 
 mod lox;
 mod token;
 mod ast;
 mod parser;
 mod interpreter;
+mod environment;
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -17,7 +19,7 @@ fn main() {
         process::exit(1);
     }
 
-    let mut compiler = lox::Lox::new();
+    let mut compiler = Lox::new();
 
     if args.len() == 2 {
         let _ = compiler.run_file(args.get(1).unwrap());

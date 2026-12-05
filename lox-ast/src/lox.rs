@@ -2,12 +2,13 @@ use std::fs;
 use std::io;
 use std::io::Write;
 use crate::ast;
+use crate::interpreter::Interpreter;
 use crate::token;
 use crate::parser::Parser;
-use crate::interpreter;
 
 pub struct LoxParseError;
 
+#[derive(Clone)]
 pub struct LoxRuntimeError {
     token: token::Token,
     msg: String,
@@ -23,14 +24,14 @@ impl LoxRuntimeError {
 }
 
 pub struct Lox {
-    had_error: bool,
+    had_compile_error: bool,
     had_runtime_error: bool
 }
 
 impl Lox {
     pub fn new() -> Self {
         Self {
-            had_error: false,
+            had_compile_error: false,
             had_runtime_error: false,
         }
     }
@@ -39,19 +40,25 @@ impl Lox {
         let mut scanner : token::Scanner = token::Scanner::new(self, char_list);
         scanner.scan_tokens()
     }
-    fn parse_tokens(&mut self, token_list : Vec<token::Token>) -> Box<ast::Expr> {
+    fn parse_tokens(&mut self, token_list : Vec<token::Token>) -> Vec<ast::Stmt> {
         let mut parser: Parser = Parser::new(self, token_list);
-        parser.parse()
+        let result = parser.parse();
+        match result {
+            Ok(stmts) => stmts,
+            Err(..) => Vec::new() //had_compile_error gets set, we don't have to handle the error
+        }
     }
 
     fn run(&mut self, char_list : Vec<char>) {
-        self.had_error = false;
+        self.had_compile_error = false;
+        self.had_compile_error = false;
 
         let token_list = self.get_tokens(char_list);
-        let expr = self.parse_tokens(token_list);
+        let statement_list = self.parse_tokens(token_list);
 
-        if self.had_error == false {
-            interpreter::interpret(&expr, self);
+        let mut interpreter: Interpreter = Interpreter::new();
+        if self.had_compile_error == false {
+            interpreter.interpret_stmts(&statement_list, self);
         }
     }
 
@@ -74,6 +81,10 @@ impl Lox {
         }
     }
 
+    pub fn has_error(&self) -> bool {
+        self.had_compile_error || self.had_runtime_error
+    }
+
     pub fn error(&mut self, line: i32, message: &str) {
         self.report(line, "", message);
     }
@@ -94,6 +105,6 @@ impl Lox {
 
     pub fn report(&mut self, line: i32, location: &str, message: &str) {
         println!("[{line}] Error{location}: {message}");
-        self.had_error = true;
+        self.had_compile_error = true;
     }
 }

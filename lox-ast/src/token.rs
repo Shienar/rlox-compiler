@@ -1,7 +1,7 @@
 use std::{str, sync};
 use core::fmt;
 use std::collections;
-use crate::lox;
+use crate::lox::Lox;
 
 static KEYWORDS_MAP: sync::LazyLock<collections::HashMap<&'static str, TokenType>> = sync::LazyLock::new(|| {
     collections::HashMap::from([
@@ -117,7 +117,7 @@ impl fmt::Display for Token {
 }
 
 pub struct Scanner<'a>{
-    compiler: &'a mut lox::Lox,
+    compiler: &'a mut Lox,
     source: Vec<char>,
     tokens: Vec<Token>,
     start: usize,
@@ -126,7 +126,7 @@ pub struct Scanner<'a>{
 }
 
 impl<'a> Scanner<'a> {
-    pub fn new(compiler : &'a mut lox::Lox, source: Vec<char>) -> Self {
+    pub fn new(compiler : &'a mut Lox, source: Vec<char>) -> Self {
         Self {
             compiler,
             source,

@@ -1,103 +1,171 @@
-use crate::ast::Expr;
+use crate::ast::{Expr, Stmt};
+use crate::environment::Environment;
 use crate::token::{Token, LiteralType, TokenType};
-use crate::lox;
+use crate::lox::{Lox, LoxRuntimeError};
+use crate::ast::ast_format_stmt_as_lisp;
+use std::rc::Rc;
+use std::cell::RefCell;
 
-pub fn interpret(expr: &Expr, compiler: &mut lox::Lox) {
-    match evaluate(expr) {
-        Ok(literal) => println!("{}", literal),
-        Err(e) => compiler.runtime_error(e)
-    }
+
+pub struct Interpreter {
+    environment: Rc<RefCell<Environment>>,
 }
 
-fn evaluate(expr: &Expr) -> Result<LiteralType, lox::LoxRuntimeError> {
-    match expr {
-        Expr::Literal { value } => Ok(value.clone()),
-        Expr::Grouping { expression } => evaluate(expression),
-        Expr::Unary { operator, right } => {
-            let eval_right: LiteralType = evaluate(right)?;
+impl Interpreter {
+    pub fn new() -> Self {
+        Self {
+            environment: Environment::new(None),
+        }
+    }
 
-            match operator.get_kind() {
-                TokenType::BANG => Ok(LiteralType::Bool(!is_truthy(eval_right))),
-                TokenType::MINUS => {
-                    match eval_right {
-                        LiteralType::Number(n) => Ok(LiteralType::Number(-n)),
-                        _ => Err(lox::LoxRuntimeError::new(operator.clone(), String::from("Attempted negation on non-number.")))
-                    }
+    pub fn interpret_expr(&mut self, expr: &Expr, compiler: &mut Lox) {
+        match self.evaluate(expr, compiler) {
+            Ok(literal) => println!("{}", literal),
+            Err(e) => compiler.runtime_error(e)
+        }
+    }
+
+    pub fn interpret_stmt(&mut self, stmt: &Stmt, compiler: &mut Lox) {
+        //println!("{}", ast_format_stmt_as_lisp(stmt));
+
+        match stmt {
+            Stmt::Expression(expr) => {
+                _ = self.evaluate(expr, compiler);
+            },
+            Stmt::Print(expr) => {
+                match self.evaluate(expr, compiler) {
+                    Ok(literal) => println!("{}", literal),
+                    Err(e) => compiler.runtime_error(e)
                 }
-                _ => unreachable!("No other unary token type.")
+            },
+            Stmt::Var {name, initializer } => {
+                let value: Result<LiteralType, LoxRuntimeError> = self.evaluate(initializer, compiler);
+                match value {
+                    Ok(literal) => self.environment.borrow_mut().define(name.get_lexeme(), literal),
+                    Err(e) => compiler.runtime_error(e),
+                }
             }
-        },
-        Expr::Binary { left, operator, right } => {
-            let eval_left: LiteralType = evaluate(left)?;
-            let eval_right: LiteralType = evaluate(right)?;
+            Stmt::Block(stmts) => {
+                let previous = Rc::clone(&self.environment);
 
-            match operator.get_kind() {
-                TokenType::MINUS => {
-                    let num_left: f64 = is_number(operator, &eval_left)?;
-                    let num_right: f64 = is_number(operator, &eval_right)?;
-                    Ok(LiteralType::Number(num_left - num_right))
-                },
-                TokenType::PLUS => {
-                    match (eval_left, eval_right) {
-                        (LiteralType::Number(l), LiteralType::Number(r)) => Ok(LiteralType::Number(l + r)),
-                        (LiteralType::String(l), LiteralType::String(r)) => Ok(LiteralType::String(format!("{}{}", l, r))),
-                        _ => Err(lox::LoxRuntimeError::new(operator.clone(), String::from("Invalid usage of +")))
+                self.environment = Environment::new(Some(previous.clone()));
+                self.interpret_stmts(stmts, compiler);
+
+                self.environment = Rc::clone(&previous);
+            }
+        }
+    }
+
+    pub fn interpret_stmts(&mut self, stmts: &Vec<Stmt>, compiler: &mut Lox) {
+        for stmt in stmts {
+            self.interpret_stmt(stmt, compiler);
+            if compiler.has_error() {
+                break;
+            }
+        }
+    }
+
+    fn evaluate(&mut self, expr: &Expr, compiler: &mut Lox) -> Result<LiteralType, LoxRuntimeError> {
+        match expr {
+            Expr::Literal { value } => Ok(value.clone()),
+            Expr::Grouping { expression } => self.evaluate(expression, compiler),
+            Expr::Unary { operator, right } => {
+                let eval_right: LiteralType = self.evaluate(right, compiler)?;
+
+                match operator.get_kind() {
+                    TokenType::BANG => Ok(LiteralType::Bool(!self.is_truthy(eval_right))),
+                    TokenType::MINUS => {
+                        match eval_right {
+                            LiteralType::Number(n) => Ok(LiteralType::Number(-n)),
+                            _ => Err(LoxRuntimeError::new(operator.clone(), String::from("Attempted negation on non-number.")))
+                        }
                     }
-                },
-                TokenType::SLASH => {
-                    let num_left: f64 = is_number(operator, &eval_left)?;
-                    let num_right: f64 = is_number(operator, &eval_right)?;
-                    Ok(LiteralType::Number(num_left / num_right))
-                },
-                TokenType::STAR => {
-                    let num_left: f64 = is_number(operator, &eval_left)?;
-                    let num_right: f64 = is_number(operator, &eval_right)?;
-                    Ok(LiteralType::Number(num_left * num_right))
-                },
-                TokenType::GREATER => {
-                    let num_left: f64 = is_number(operator, &eval_left)?;
-                    let num_right: f64 = is_number(operator, &eval_right)?;
-                    Ok(LiteralType::Bool(num_left > num_right))
-                },
-                TokenType::GREATER_EQUAL => {
-                    let num_left: f64 = is_number(operator, &eval_left)?;
-                    let num_right: f64 = is_number(operator, &eval_right)?;
-                    Ok(LiteralType::Bool(num_left >= num_right))
-                },
-                TokenType::LESS => {
-                    let num_left: f64 = is_number(operator, &eval_left)?;
-                    let num_right: f64 = is_number(operator, &eval_right)?;
-                    Ok(LiteralType::Bool(num_left < num_right))
-                },
-                TokenType::LESS_EQUAL => {
-                    let num_left: f64 = is_number(operator, &eval_left)?;
-                    let num_right: f64 = is_number(operator, &eval_right)?;
-                    Ok(LiteralType::Bool(num_left <= num_right))
-                },
-                TokenType::BANG_EQUAL => Ok(LiteralType::Bool(!is_equal(&eval_left, &eval_right))),
-                TokenType::EQUAL => Ok(LiteralType::Bool(is_equal(&eval_left, &eval_right))),
-                _ => unreachable!(),
+                    _ => unreachable!("No other unary token type.")
+                }
+            },
+            Expr::Variable { name } => {
+                match self.environment.borrow().get(name, compiler) {
+                    Some(v) => Ok(v.clone()),
+                    None => Err(LoxRuntimeError::new(name.clone(), String::from("Variable is undefined.")))
+                }
+            },
+            Expr::Assign { name, value } => {
+                let v: LiteralType = self.evaluate(value, compiler)?;
+                self.environment.borrow_mut().assign(name.clone(), v.clone(), compiler);
+                Ok(v)
             }
-        },
+            Expr::Binary { left, operator, right } => {
+                let eval_left: LiteralType = self.evaluate(left, compiler)?;
+                let eval_right: LiteralType = self.evaluate(right, compiler)?;
 
+                match operator.get_kind() {
+                    TokenType::MINUS => {
+                        let num_left: f64 = self.is_number(operator, &eval_left)?;
+                        let num_right: f64 = self.is_number(operator, &eval_right)?;
+                        Ok(LiteralType::Number(num_left - num_right))
+                    },
+                    TokenType::PLUS => {
+                        match (eval_left, eval_right) {
+                            (LiteralType::Number(l), LiteralType::Number(r)) => Ok(LiteralType::Number(l + r)),
+                            (LiteralType::String(l), LiteralType::String(r)) => Ok(LiteralType::String(format!("{}{}", l, r))),
+                            _ => Err(LoxRuntimeError::new(operator.clone(), String::from("Invalid usage of +")))
+                        }
+                    },
+                    TokenType::SLASH => {
+                        let num_left: f64 = self.is_number(operator, &eval_left)?;
+                        let num_right: f64 = self.is_number(operator, &eval_right)?;
+                        Ok(LiteralType::Number(num_left / num_right))
+                    },
+                    TokenType::STAR => {
+                        let num_left: f64 = self.is_number(operator, &eval_left)?;
+                        let num_right: f64 = self.is_number(operator, &eval_right)?;
+                        Ok(LiteralType::Number(num_left * num_right))
+                    },
+                    TokenType::GREATER => {
+                        let num_left: f64 = self.is_number(operator, &eval_left)?;
+                        let num_right: f64 = self.is_number(operator, &eval_right)?;
+                        Ok(LiteralType::Bool(num_left > num_right))
+                    },
+                    TokenType::GREATER_EQUAL => {
+                        let num_left: f64 = self.is_number(operator, &eval_left)?;
+                        let num_right: f64 = self.is_number(operator, &eval_right)?;
+                        Ok(LiteralType::Bool(num_left >= num_right))
+                    },
+                    TokenType::LESS => {
+                        let num_left: f64 = self.is_number(operator, &eval_left)?;
+                        let num_right: f64 = self.is_number(operator, &eval_right)?;
+                        Ok(LiteralType::Bool(num_left < num_right))
+                    },
+                    TokenType::LESS_EQUAL => {
+                        let num_left: f64 = self.is_number(operator, &eval_left)?;
+                        let num_right: f64 = self.is_number(operator, &eval_right)?;
+                        Ok(LiteralType::Bool(num_left <= num_right))
+                    },
+                    TokenType::BANG_EQUAL => Ok(LiteralType::Bool(!self.is_equal(&eval_left, &eval_right))),
+                    TokenType::EQUAL => Ok(LiteralType::Bool(self.is_equal(&eval_left, &eval_right))),
+                    _ => unreachable!(),
+                }
+            },
+
+        }
     }
-}
 
-fn is_number(operator: &Token, val: &LiteralType) -> Result<f64, lox::LoxRuntimeError> {
-    match val {
-        LiteralType::Number(n) => Ok(*n),
-        _ => Err(lox::LoxRuntimeError::new(operator.clone(), String::from("Operand is not a number.")))
+    fn is_number(&self, operator: &Token, val: &LiteralType) -> Result<f64, LoxRuntimeError> {
+        match val {
+            LiteralType::Number(n) => Ok(*n),
+            _ => Err(LoxRuntimeError::new(operator.clone(), String::from("Operand is not a number.")))
+        }
     }
-}
 
-fn is_truthy(literal: LiteralType) -> bool {
-    match literal {
-        LiteralType::Nil => false,
-        LiteralType::Bool(b) => b,
-        _ => true
+    fn is_truthy(&self, literal: LiteralType) -> bool {
+        match literal {
+            LiteralType::Nil => false,
+            LiteralType::Bool(b) => b,
+            _ => true
+        }
     }
-}
 
-fn is_equal(left: &LiteralType, right: &LiteralType) -> bool {
-    left == right
+    fn is_equal(&self, left: &LiteralType, right: &LiteralType) -> bool {
+        left == right
+    }
 }

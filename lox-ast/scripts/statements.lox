@@ -1,0 +1,10 @@
+print "one";
+print true;
+print 2 + 1;
+
+var beverage = "espresso";
+print beverage;
+
+var a = 1;
+var b = 2;
+print a + b;
