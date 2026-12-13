@@ -1,21 +1,21 @@
 use std::fs;
 use std::io;
 use std::io::Write;
-use crate::ast;
+use crate::ast::Stmt;
 use crate::interpreter::Interpreter;
-use crate::token;
+use crate::token::{Token, Scanner, TokenType};
 use crate::parser::Parser;
 
 pub struct LoxParseError;
 
 #[derive(Clone)]
 pub struct LoxRuntimeError {
-    token: token::Token,
+    token: Token,
     msg: String,
 }
 
 impl LoxRuntimeError {
-    pub fn new(token: token::Token, msg: String) -> Self {
+    pub fn new(token: Token, msg: String) -> Self {
         Self {
             token,
             msg
@@ -36,39 +36,40 @@ impl Lox {
         }
     }
 
-    fn get_tokens(&mut self, char_list : Vec<char>) -> Vec<token::Token> {
-        let mut scanner : token::Scanner = token::Scanner::new(self, char_list);
+    fn get_tokens(&mut self, char_list : Vec<char>) -> Vec<Token> {
+        let mut scanner : Scanner = Scanner::new(self, char_list);
         scanner.scan_tokens()
     }
-    fn parse_tokens(&mut self, token_list : Vec<token::Token>) -> Vec<ast::Stmt> {
+    fn parse_tokens(&mut self, token_list : Vec<Token>) -> Stmt {
         let mut parser: Parser = Parser::new(self, token_list);
         let result = parser.parse();
         match result {
-            Ok(stmts) => stmts,
-            Err(..) => Vec::new() //had_compile_error gets set, we don't have to handle the error
+            Ok(stmt) => stmt,
+            Err(..) => Stmt::Empty
         }
     }
 
-    fn run(&mut self, char_list : Vec<char>) {
+    fn run(&mut self, char_list : Vec<char>, interpreter: &mut Interpreter) {
         self.had_compile_error = false;
         self.had_compile_error = false;
 
         let token_list = self.get_tokens(char_list);
-        let statement_list = self.parse_tokens(token_list);
+        let statement_block = self.parse_tokens(token_list);
 
-        let mut interpreter: Interpreter = Interpreter::new();
         if self.had_compile_error == false {
-            interpreter.interpret_stmts(&statement_list, self);
+            interpreter.interpret_stmt(&statement_block, self);
         }
     }
 
     pub fn run_file(&mut self, path : &str) -> io::Result<()> {
         let char_list: Vec<char> = fs::read_to_string(path)?.chars().collect();
-        self.run(char_list);
+        let mut interpreter: Interpreter = Interpreter::new();
+        self.run(char_list, &mut interpreter);
         Ok(())
     }
 
     pub fn run_prompt(&mut self) {
+        let mut interpreter: Interpreter = Interpreter::new();
         loop {
             print!("> ");
             _ = io::stdout().flush();
@@ -76,7 +77,7 @@ impl Lox {
             let mut input: String = String::new();
             match io::stdin().read_line(&mut input) {
                 Ok(0) | Err(..) => break,
-                Ok(..) => self.run(input.chars().collect())
+                Ok(..) => self.run(input.chars().collect(), &mut interpreter)
             };
         }
     }
@@ -89,11 +90,11 @@ impl Lox {
         self.report(line, "", message);
     }
 
-    pub fn error_from_token(&mut self, token: token::Token, message: &str) {
-        if token.get_kind() == token::TokenType::EOF {
+    pub fn error_from_token(&mut self, token: Token, message: &str) {
+        if token.get_kind() == TokenType::EOF {
             self.report(token.get_line(), " at end", message);
         } else {
-            let location : String = String::from("at {") + token.get_lexeme().as_str() + String::from("'").as_str();
+            let location : String = String::from(" at '") + token.get_lexeme().as_str() + String::from("'").as_str();
             self.report(token.get_line(), location.as_str(), message);
         }
     }

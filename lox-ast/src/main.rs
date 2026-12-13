@@ -1,3 +1,4 @@
+#![allow(unused)]
 use std::env;
 use std::process;
 use crate::lox::Lox;

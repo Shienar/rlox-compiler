@@ -1,5 +1,5 @@
 use crate::token::{Token, TokenType, LiteralType};
-use crate::ast::{Expr, Stmt};
+use crate::ast::{Expr, Stmt, ast_format_expr_as_lisp};
 use crate::lox::{Lox, LoxParseError};
 
 
@@ -9,6 +9,7 @@ pub struct Parser<'a> {
     current: usize,
 }
 
+// General
 impl<'a> Parser<'a> {
     pub fn new(compiler: &'a mut Lox, tokens: Vec<Token>) -> Self {
         Self {
@@ -49,100 +50,83 @@ impl<'a> Parser<'a> {
         self.previous()
     }
 
-    pub fn parse(&mut self) -> Result<Vec<Stmt>, LoxParseError> {
-        let mut statements: Vec<Stmt> = Vec::new();
-        while !self.check(&TokenType::EOF) {
-            let stmts = self.declaration()?;
-            for s in stmts {
-                statements.push(s);
+    fn consume(&mut self, token_type: &TokenType, msg: &str) -> Result<Option<&Token>, LoxParseError> {
+        if self.check(token_type) {
+            return Ok(self.advance());
+        }
+
+        self.compiler.error_from_token(self.peek().unwrap().clone(), msg);
+        Err(LoxParseError)
+    }
+
+    fn synchronize(&mut self) {
+        self.advance();
+
+        while self.current < self.tokens.len() {
+            if self.previous().unwrap().get_kind() == TokenType::SEMICOLON {
+                return;
             }
-        }
 
-        Ok(statements)
-    }
+            let peeked: TokenType = self.peek().unwrap().get_kind();
 
-    fn declaration(&mut self) -> Result<Vec<Stmt>, LoxParseError> {
-        if self.match_token_type(&[TokenType::VAR]) {
-            return self.var_statement();
-        }
-        let result = self.statement();
-        match result {
-            Ok(stmt) => Ok(stmt),
-            Err(e) => {
-                self.synchronize();
-                Err(e)
-            },
-        }
-    }
+            match peeked {
+                TokenType::CLASS |
+                TokenType::FUN |
+                TokenType::VAR |
+                TokenType::FOR |
+                TokenType::IF |
+                TokenType::WHILE |
+                TokenType::PRINT |
+                TokenType::RETURN  => return,
+                _ => ()
+            };
 
-    fn var_statement(&mut self) -> Result<Vec<Stmt>, LoxParseError> {
-        let name_option: Token = self.consume(&TokenType::IDENTIFIER, "Expected a variable name")?
-                                    .ok_or(LoxParseError)?
-                                    .clone();
-
-        let mut var: Box<Expr> = Box::new(Expr::Literal { value: LiteralType::Nil });
-        if self.match_token_type(&[TokenType::EQUAL]) {
-            var = self.expression()?;
-        }
-
-        self.consume(&TokenType::SEMICOLON, "Expected ';' after variable declaration.")?;
-        Ok(vec![Stmt::Var { name: name_option, initializer: var }])
-    }
-
-    fn statement(&mut self) -> Result<Vec<Stmt>, LoxParseError> {
-        if self.match_token_type(&[TokenType::PRINT]) {
-            self.print_statement()
-        } else if self.match_token_type(&[TokenType::LEFT_BRACE]) {
-            self.block_statement()
-        } else {
-            self.expression_statement()
+            self.advance();
         }
     }
+}
 
-    fn print_statement(&mut self) -> Result<Vec<Stmt>, LoxParseError> {
-        let value: Box<Expr> = self.expression()?;
-        self.consume(&TokenType::SEMICOLON, "Expected a ';' after value.")?;
-        Ok(vec![Stmt::Print(value)])
-    }
-
-    fn block_statement(&mut self) -> Result<Vec<Stmt>, LoxParseError> {
-        let mut statements: Vec<Stmt> = Vec::new();
-        while !self.check(&TokenType::RIGHT_BRACE) && !self.check(&TokenType::EOF) {
-            let stmts = self.declaration()?;
-            for s in stmts {
-                statements.push(s);
-            }
-        }
-
-        self.consume(&TokenType::RIGHT_BRACE, "Expect '}' after block.")?;
-        Ok(statements)
-    }
-
-    fn expression_statement(&mut self) -> Result<Vec<Stmt>, LoxParseError> {
-        let value: Box<Expr> = self.expression()?;
-        self.consume(&TokenType::SEMICOLON, "Expected a ';' after expression.")?;
-        Ok(vec![Stmt::Expression(value)])
-    }
-
+// Expressions
+impl<'a> Parser<'a> {
     fn expression(&mut self) -> Result<Box<Expr>, LoxParseError> {
         self.assignment()
     }
 
     fn assignment(&mut self) -> Result<Box<Expr>, LoxParseError> {
-        let expr: Box<Expr> = self.equality()?;
+        let expr: Box<Expr> = self.or()?;
         if self.match_token_type(&[TokenType::EQUAL]) {
+            let equals: Token = self.previous().ok_or(LoxParseError)?.clone();
             let value: Box<Expr> = self.assignment()?;
-            match &*value {
-                Expr::Variable { name } => return Ok(Box::new(Expr::Assign { name: name.clone(), value })),
-                _ => (),
+
+            if let Expr::Variable { name } = *expr {
+                return Ok(Box::new(Expr::Assign { name, value }));
             }
 
-            let equals: &Token = self.previous().ok_or(LoxParseError)?;
             self.compiler.error_from_token(equals.clone(), "Invalid assignment target.");
             return Err(LoxParseError);
         }
 
         Ok(expr)
+    }
+
+    fn or(&mut self) -> Result<Box<Expr>, LoxParseError> {
+        let mut left: Box<Expr> = self.and()?;
+        while self.match_token_type(&[TokenType::OR]) {
+            let operator: Token = self.previous().unwrap().clone();
+            let right: Box<Expr> = self.and()?;
+            left = Box::new(Expr::Logical { left, operator, right })
+        }
+        Ok(left)
+    }
+
+    fn and(&mut self) -> Result<Box<Expr>, LoxParseError> {
+        let mut left: Box<Expr> = self.equality()?;
+        while self.match_token_type(&[TokenType::AND]) {
+            let operator: Token = self.previous().unwrap().clone();
+            let right: Box<Expr> = self.equality()?;
+            left = Box::new(Expr::Logical { left, operator, right })
+        }
+        Ok(left)
     }
 
     fn equality(&mut self) -> Result<Box<Expr>, LoxParseError> {
@@ -225,39 +209,148 @@ impl<'a> Parser<'a> {
         }
         Err(LoxParseError)
     }
+}
 
-    fn consume(&mut self, token_type: &TokenType, msg: &str) -> Result<Option<&Token>, LoxParseError> {
-        if self.check(token_type) {
-            return Ok(self.advance());
+// Statements
+impl<'a> Parser<'a> {
+    pub fn parse(&mut self) -> Result<Stmt, LoxParseError> {
+        let mut statements: Vec<Stmt> = Vec::new();
+        while !self.check(&TokenType::EOF) {
+            statements.push(self.declaration()?);
         }
 
-        self.compiler.error_from_token(self.peek().unwrap().clone(), msg);
-        Err(LoxParseError)
+        Ok(Stmt::Block(statements))
     }
 
-    fn synchronize(&mut self) {
-        self.advance();
-
-        while !self.check(&TokenType::EOF) {
-            if self.previous().unwrap().get_kind() == TokenType::SEMICOLON {
-                return;
-            }
-
-            let peeked: TokenType = self.peek().unwrap().get_kind();
-
-            match peeked {
-                TokenType::CLASS |
-                TokenType::FUN |
-                TokenType::VAR |
-                TokenType::FOR |
-                TokenType::IF |
-                TokenType::WHILE |
-                TokenType::PRINT |
-                TokenType::RETURN  => return,
-                _ => ()
-            };
-
-            self.advance();
+    fn declaration(&mut self) -> Result<Stmt, LoxParseError> {
+        if self.match_token_type(&[TokenType::VAR]) {
+            return self.var_statement();
         }
+        let result = self.statement();
+        match result {
+            Ok(stmt) => Ok(stmt),
+            Err(e) => {
+                self.synchronize();
+                Err(e)
+            },
+        }
+    }
+
+    fn var_statement(&mut self) -> Result<Stmt, LoxParseError> {
+        let name_option: Token = self.consume(&TokenType::IDENTIFIER, "Expected a variable name")?
+                                    .ok_or(LoxParseError)?
+                                    .clone();
+
+        let mut var: Box<Expr> = Box::new(Expr::Literal { value: LiteralType::Nil });
+        if self.match_token_type(&[TokenType::EQUAL]) {
+            var = self.expression()?;
+        }
+
+        self.consume(&TokenType::SEMICOLON, "Expected ';' after variable declaration.")?;
+        Ok(Stmt::Var { name: name_option, initializer: var })
+    }
+
+    fn statement(&mut self) -> Result<Stmt, LoxParseError> {
+        if self.match_token_type(&[TokenType::FOR]) {
+            self.for_statement()
+        } else if self.match_token_type(&[TokenType::WHILE]) {
+            self.while_statement()
+        } else if self.match_token_type(&[TokenType::IF]) {
+            self.if_statement()
+        } else if self.match_token_type(&[TokenType::PRINT]) {
+            self.print_statement()
+        } else if self.match_token_type(&[TokenType::LEFT_BRACE]) {
+            self.block_statement()
+        } else {
+            self.expression_statement()
+        }
+    }
+
+    fn for_statement(&mut self) -> Result<Stmt, LoxParseError> {
+        self.consume(&TokenType::LEFT_PAREN, "Expected an opening '(' after 'for'")?;
+
+        let mut initializer: Option<Stmt> = None;
+        if self.match_token_type(&[TokenType::SEMICOLON]) {
+            // initializer = None
+        } else if self.match_token_type(&[TokenType::VAR]) {
+            initializer = Some(self.var_statement()?);
+        } else {
+            initializer = Some(self.expression_statement()?);
+        }
+
+        let mut condition: Option<Box<Expr>> = Some(Box::new(Expr::Literal { value: LiteralType::Bool(true) }));
+        if !self.check(&TokenType::SEMICOLON) {
+            condition = Some(self.expression()?);
+        }
+        self.consume(&TokenType::SEMICOLON, "Expected ';' after loop condition.")?;
+
+        let mut increment: Option<Box<Expr>> = None;
+        if !self.check(&TokenType::RIGHT_PAREN) {
+            increment = Some(self.expression()?);
+        }
+        self.consume(&TokenType::RIGHT_PAREN, "Expected ')' after 'for' clauses.")?;
+
+        let mut body: Vec<Stmt> = vec![self.statement()?];
+
+        if let Some(increment_expr) = increment {
+            body.push(Stmt::Expression(increment_expr));
+            body = vec![Stmt::Block(body)];
+        }
+
+        if let Some(condition_expr) = condition {
+            body = vec![Stmt::While { condition: condition_expr, body: Box::new(body.get(0).unwrap().clone()) }];
+        }
+
+        if let Some(initializer_stmt) = initializer {
+            body.insert(0, initializer_stmt);
+            body = vec![Stmt::Block(body)];
+        }
+
+        Ok(body.get(0).unwrap().clone())
+    }
+
+    fn while_statement(&mut self) -> Result<Stmt, LoxParseError> {
+        self.consume(&TokenType::LEFT_PAREN, "Expected an opening '(' after 'while'")?;
+        let condition: Box<Expr> = self.expression()?;
+        self.consume(&TokenType::RIGHT_PAREN, "Expected a closing ')' after 'while' expression")?;
+
+        let body: Box<Stmt> = Box::new(self.statement()?);
+        Ok(Stmt::While { condition, body })
+    }
+    fn if_statement(&mut self) -> Result<Stmt, LoxParseError> {
+        self.consume(&TokenType::LEFT_PAREN, "Expected an opening '(' after 'if'")?;
+        let condition: Box<Expr> = self.expression()?;
+        self.consume(&TokenType::RIGHT_PAREN, "Expected a closing ')' after 'if' expression")?;
+
+        let then_branch:Box<Stmt> = Box::new(self.statement()?);
+        let mut else_branch: Box<Stmt> = Box::new(Stmt::Empty);
+
+        if self.match_token_type(&[TokenType::ELSE]) {
+            else_branch = Box::new(self.statement()?);
+        }
+        Ok(Stmt::If { condition, then_branch, else_branch })
+    }
+
+    fn print_statement(&mut self) -> Result<Stmt, LoxParseError> {
+        let value: Box<Expr> = self.expression()?;
+        self.consume(&TokenType::SEMICOLON, "Expected a ';' after value.")?;
+        Ok(Stmt::Print(value))
+    }
+
+    fn block_statement(&mut self) -> Result<Stmt, LoxParseError> {
+        let mut statements: Vec<Stmt> = Vec::new();
+        while !self.check(&TokenType::RIGHT_BRACE) && !self.check(&TokenType::EOF) {
+            statements.push(self.declaration()?);
+        }
+
+        self.consume(&TokenType::RIGHT_BRACE, "Expect '}' after block.")?;
+        Ok(Stmt::Block(statements))
+    }
+
+    fn expression_statement(&mut self) -> Result<Stmt, LoxParseError> {
+        let value: Box<Expr> = self.expression()?;
+        self.consume(&TokenType::SEMICOLON, "Expected a ';' after expression.")?;
+        Ok(Stmt::Expression(value))
     }
 }
+

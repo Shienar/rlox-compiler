@@ -1,8 +1,7 @@
-use crate::ast::{Expr, Stmt};
+use crate::ast::{Expr, Stmt, ast_format_stmt_as_lisp};
 use crate::environment::Environment;
 use crate::token::{Token, LiteralType, TokenType};
 use crate::lox::{Lox, LoxRuntimeError};
-use crate::ast::ast_format_stmt_as_lisp;
 use std::rc::Rc;
 use std::cell::RefCell;
 
@@ -29,6 +28,7 @@ impl Interpreter {
         //println!("{}", ast_format_stmt_as_lisp(stmt));
 
         match stmt {
+            Stmt::Empty => (),
             Stmt::Expression(expr) => {
                 _ = self.evaluate(expr, compiler);
             },
@@ -52,6 +52,46 @@ impl Interpreter {
                 self.interpret_stmts(stmts, compiler);
 
                 self.environment = Rc::clone(&previous);
+            }
+            Stmt::If { condition, then_branch, else_branch } => {
+                let value: Result<LiteralType, LoxRuntimeError> = self.evaluate(condition, compiler);
+                let unpacked_value: LiteralType = match value {
+                    Ok(literal) => literal,
+                    Err(e) => {
+                        compiler.runtime_error(e);
+                        return;
+                    }
+                };
+
+                if self.is_truthy(unpacked_value) {
+                    self.interpret_stmt(then_branch, compiler);
+                } else {
+                    self.interpret_stmt(else_branch, compiler);
+                }
+            }
+            Stmt::While { condition, body } => {
+                let mut value: Result<LiteralType, LoxRuntimeError> = self.evaluate(condition, compiler);
+                let mut unpacked_value: LiteralType = match value {
+                    Ok(literal) => literal,
+                    Err(e) => {
+                        compiler.runtime_error(e);
+                        return;
+                    }
+                };
+
+                while self.is_truthy(unpacked_value) {
+                    self.interpret_stmt(body, compiler);
+
+                    value = self.evaluate(condition, compiler);
+                    unpacked_value = match value {
+                        Ok(literal) => literal,
+                        Err(e) => {
+                            compiler.runtime_error(e);
+                            return;
+                        }
+                    };
+                }
+
             }
         }
     }
@@ -146,6 +186,20 @@ impl Interpreter {
                     _ => unreachable!(),
                 }
             },
+            Expr::Logical { left, operator, right } => {
+                let left: LiteralType = self.evaluate(left, compiler)?;
+                if operator.get_kind() == TokenType::OR {
+                    if self.is_truthy(left.clone()) {
+                        return Ok(left)
+                    }
+                } else {
+                    if !self.is_truthy(left.clone()) {
+                        return Ok(left)
+                    }
+                }
+
+                self.evaluate(right, compiler)
+            }
 
         }
     }

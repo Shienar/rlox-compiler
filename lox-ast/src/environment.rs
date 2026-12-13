@@ -40,12 +40,11 @@ impl Environment {
 
     pub fn get(&self, name: &Token, compiler: &mut Lox) -> Option<LiteralType> {
         let Some(v) = self.values.get(&name.get_lexeme()) else {
-            compiler.runtime_error(LoxRuntimeError::new(name.clone(), format!("Undefined variable '{}'.", name.get_lexeme())));
-
             if let Some(env) = &self.enclosing_environment {
                 return env.borrow().get(name, compiler);
             }
 
+            compiler.runtime_error(LoxRuntimeError::new(name.clone(), format!("Undefined variable '{}'.", name.get_lexeme())));
             return None
         };
         Some(v.clone())
