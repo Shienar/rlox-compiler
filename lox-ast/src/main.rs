@@ -9,6 +9,7 @@ mod ast;
 mod parser;
 mod interpreter;
 mod environment;
+mod function;
 
 fn main() {
     let args: Vec<String> = env::args().collect();

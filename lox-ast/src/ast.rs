@@ -1,32 +1,39 @@
-use crate::token;
+use crate::token::{Token, LiteralType};
 
 #[derive(Debug, Clone)]
 pub enum Expr {
+    Empty,
     Binary {
         left: Box<Expr>,
-        operator: token::Token,
+        operator: Token,
         right: Box<Expr>
+    },
+    Call {
+        callee: Box<Expr>,
+        paren: Token,
+        args: Vec<Box<Expr>>,
+        arity: usize,
     },
     Grouping {
         expression: Box<Expr>
     },
     Literal {
-        value: token::LiteralType
+        value: LiteralType
     },
     Logical {
         left: Box<Expr>,
-        operator: token::Token,
+        operator: Token,
         right: Box<Expr>
     },
     Unary {
-        operator: token::Token,
+        operator: Token,
         right: Box<Expr>
     },
     Variable {
-        name: token::Token
+        name: Token
     },
     Assign {
-        name: token::Token,
+        name: Token,
         value: Box<Expr>,
     }
 }
@@ -35,9 +42,18 @@ pub enum Expr {
 pub enum Stmt {
     Empty,
     Expression(Box<Expr>),
+    Function {
+        name: Token,
+        params: Vec<Token>,
+        body: Box<Stmt>,
+    },
     Print(Box<Expr>),
+    Return {
+        keyword: Token,
+        value: Box<Expr>,
+    },
     Var {
-        name: token::Token,
+        name: Token,
         initializer: Box<Expr>
     },
     Block(Vec<Stmt>),
@@ -66,8 +82,10 @@ fn parenthesize(name: String, expressions: &[&Box<Expr>]) -> String {
 /// abstract syntax tree printout
 pub fn ast_format_expr_as_lisp(expr: &Expr) -> String {
     match expr {
+        Expr::Empty => "<empty>".to_string(),
         Expr::Binary { left, operator, right} => parenthesize(operator.get_lexeme(), &[left, right]),
-        Expr::Grouping { expression} => parenthesize(String::from("group"), &[expression]),
+        Expr::Grouping { expression} => parenthesize("group".to_string(), &[expression]),
+        Expr::Call { callee, paren, args , arity} => parenthesize(ast_format_expr_as_lisp(callee), args.iter().collect::<Vec<_>>().as_slice()),
         Expr::Literal { value } => value.to_string(),
         Expr::Unary { operator, right } => parenthesize(operator.get_lexeme(), &[right]),
         Expr::Variable { name } => name.get_lexeme(),
@@ -77,12 +95,28 @@ pub fn ast_format_expr_as_lisp(expr: &Expr) -> String {
 }
 pub fn ast_format_stmt_as_lisp(stmt: &Stmt) -> String {
     match stmt {
-        Stmt::Empty => String::from("()"),
+        Stmt::Empty => "()".to_string(),
         Stmt::Expression(expr) => ast_format_expr_as_lisp(expr),
+        Stmt::Function { name, params, body } => {
+            let mut result: String = "(defun".to_string();
+            result.push_str(&name.get_lexeme());
+
+            for i in 0..params.len() {
+                result.push_str(&params[i].get_lexeme());
+            }
+            result.push('\n');
+
+            result.push_str(&ast_format_stmt_as_lisp(body));
+
+            result.push(')');
+
+            result
+        }
+        Stmt::Return { keyword, value } => format!("(return-from <func> {})", ast_format_expr_as_lisp(value)),
         Stmt::Print(val) => format!("(print {})", ast_format_expr_as_lisp(val)),
         Stmt::Var { name, initializer } => format!("(setf {} {})", name.get_lexeme(), ast_format_expr_as_lisp(initializer)),
         Stmt::Block(list) => {
-            let mut result: String = String::from("(progn ");
+            let mut result: String = "(progn ".to_string();
             for stmt in list {
                 result += "\n";
                 result += ast_format_stmt_as_lisp(stmt).as_str();

@@ -1,3 +1,5 @@
 var language = "lox";
-
 print language;
+
+var snake_case = 1;
+print snake_case;

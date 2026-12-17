@@ -184,7 +184,50 @@ impl<'a> Parser<'a> {
             return Ok(Box::new(Expr::Unary { operator, right }));
         }
 
-        self.primary()
+        self.call()
+    }
+
+    fn call(&mut self) -> Result<Box<Expr>, LoxParseError> {
+        let mut expr: Box<Expr> = self.primary()?;
+
+        loop {
+            if self.match_token_type(&[TokenType::LEFT_PAREN]) {
+                expr = self.finish_call(expr)?;
+            } else {
+                break;
+            }
+        }
+
+        Ok(expr)
+    }
+
+    fn finish_call(&mut self, callee: Box<Expr>) -> Result<Box<Expr>, LoxParseError> {
+        let mut args: Vec<Box<Expr>> = Vec::new();
+
+        let mut paren: Token;
+        if !self.match_token_type(&[TokenType::RIGHT_PAREN]) {
+            println!("-{}", self.tokens[self.current]);
+            loop {
+                args.push(self.expression()?);
+
+                if args.len() > 255 {
+                    self.compiler.error_from_token(self.peek().ok_or(LoxParseError)?.clone(), "Functions cannot have more than 255 arguments.");
+                }
+
+                if !self.match_token_type(&[TokenType::COMMA]) {
+                    break;
+                }
+            }
+
+            paren = self.consume(&TokenType::RIGHT_PAREN, "Expected ')' after function arguments")?
+                                    .ok_or(LoxParseError)?
+                                        .clone();
+        } else {
+            paren = self.previous().ok_or(LoxParseError)?.clone();
+        }
+
+        let arity: usize = args.len();
+        Ok(Box::new(Expr::Call { callee, paren, args, arity }))
     }
 
     fn primary(&mut self) -> Result<Box<Expr>, LoxParseError> {
@@ -223,9 +266,12 @@ impl<'a> Parser<'a> {
     }
 
     fn declaration(&mut self) -> Result<Stmt, LoxParseError> {
-        if self.match_token_type(&[TokenType::VAR]) {
+        if self.match_token_type(&[TokenType::FUN]) {
+            return self.function_declaration("function".to_string());
+        } else if self.match_token_type(&[TokenType::VAR]) {
             return self.var_statement();
         }
+
         let result = self.statement();
         match result {
             Ok(stmt) => Ok(stmt),
@@ -236,8 +282,38 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn function_declaration(&mut self, kind: String) -> Result<Stmt, LoxParseError> {
+        let name: Token = self.consume(&TokenType::IDENTIFIER, &format!("Expected a {kind} name"))?
+                                    .ok_or(LoxParseError)?
+                                    .clone();
+        self.consume(&TokenType::LEFT_PAREN, &format!("Expected a '(' after {kind} name"));
+
+        let mut params: Vec<Token> = Vec::new();
+        if !self.check(&TokenType::RIGHT_PAREN) {
+            loop {
+                if params.len() >= 255 {
+                    self.compiler.error_from_token(self.peek().ok_or(LoxParseError)?.clone(), &format!("{} parameter count cannot exceed 255", kind));
+                }
+
+                params.push(self.consume(&TokenType::IDENTIFIER, &format!("Expected parameter name"))?
+                            .ok_or(LoxParseError)?
+                            .clone());
+
+                if !self.match_token_type(&[TokenType::COMMA]) {
+                    break;
+                }
+            }
+        }
+
+        self.consume(&TokenType::RIGHT_PAREN, &format!("Expected a ')' after {kind}'s parameters"));
+        self.consume(&TokenType::LEFT_BRACE, &format!("Expected a '{{' before {kind}'s body"));
+        let body: Box<Stmt> = Box::new(self.block_statement()?);
+        Ok(Stmt::Function { name, params, body })
+
+    }
+
     fn var_statement(&mut self) -> Result<Stmt, LoxParseError> {
-        let name_option: Token = self.consume(&TokenType::IDENTIFIER, "Expected a variable name")?
+        let name: Token = self.consume(&TokenType::IDENTIFIER, "Expected a variable name")?
                                     .ok_or(LoxParseError)?
                                     .clone();
 
@@ -247,7 +323,7 @@ impl<'a> Parser<'a> {
         }
 
         self.consume(&TokenType::SEMICOLON, "Expected ';' after variable declaration.")?;
-        Ok(Stmt::Var { name: name_option, initializer: var })
+        Ok(Stmt::Var { name, initializer: var })
     }
 
     fn statement(&mut self) -> Result<Stmt, LoxParseError> {
@@ -255,6 +331,8 @@ impl<'a> Parser<'a> {
             self.for_statement()
         } else if self.match_token_type(&[TokenType::WHILE]) {
             self.while_statement()
+        } else if self.match_token_type(&[TokenType::RETURN]) {
+            self.return_statement()
         } else if self.match_token_type(&[TokenType::IF]) {
             self.if_statement()
         } else if self.match_token_type(&[TokenType::PRINT]) {
@@ -317,6 +395,19 @@ impl<'a> Parser<'a> {
         let body: Box<Stmt> = Box::new(self.statement()?);
         Ok(Stmt::While { condition, body })
     }
+
+    fn return_statement(&mut self) -> Result<Stmt, LoxParseError> {
+        let keyword: Token = self.previous().ok_or(LoxParseError)?.clone();
+
+        let mut value: Box<Expr> = Box::new(Expr::Empty);
+        if !self.check(&TokenType::SEMICOLON) {
+            value = self.expression()?;
+        }
+
+        self.consume(&TokenType::SEMICOLON,  "Expect ';' after return value.");
+        Ok(Stmt::Return { keyword, value })
+    }
+
     fn if_statement(&mut self) -> Result<Stmt, LoxParseError> {
         self.consume(&TokenType::LEFT_PAREN, "Expected an opening '(' after 'if'")?;
         let condition: Box<Expr> = self.expression()?;

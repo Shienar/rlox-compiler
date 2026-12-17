@@ -1,7 +1,7 @@
-use std::{str, sync};
+use std::{rc::Rc, str, sync};
 use core::fmt;
 use std::collections;
-use crate::lox::Lox;
+use crate::{interpreter::Interpreter, lox::{Lox, LoxRuntimeError}};
 
 static KEYWORDS_MAP: sync::LazyLock<collections::HashMap<&'static str, TokenType>> = sync::LazyLock::new(|| {
     collections::HashMap::from([
@@ -53,26 +53,72 @@ impl fmt::Display for TokenType {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
 pub enum LiteralType {
+    Callable(Rc<dyn Callable>),
     String(String),
     Number(f64),
     Bool(bool),
     Nil,
-    None
+    None,
+}
+
+impl Clone for LiteralType {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Callable(c) => Self::Callable(Rc::clone(c)),
+            Self::String(s) => Self::String(s.clone()),
+            Self::Number(n) => Self::Number(*n),
+            Self::Bool(b) => Self::Bool(*b),
+            Self::Nil => Self::Nil,
+            Self::None => Self::None,
+        }
+    }
+}
+
+impl fmt::Debug for LiteralType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Callable(_) => write!(f, "func"),
+            Self::Bool(b) => f.debug_tuple("Bool").field(b).finish(),
+            Self::Number(n) => f.debug_tuple("Number").field(n).finish(),
+            Self::String(s) => f.debug_tuple("String").field(s).finish(),
+            Self::Nil => write!(f, "Nil"),
+            Self::None => write!(f, "())"),
+        }
+    }
 }
 
 impl fmt::Display for LiteralType {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            LiteralType::Bool(b) => write!(f, "{}", b),
-            LiteralType::Number(n) => write!(f, "{}", n),
-            LiteralType::String(s) => write!(f, "{}", s),
-            LiteralType::Nil => write!(f, "Nil"),
-            LiteralType::None => write!(f, "()")
+            Self::Callable(func) => write!(f, "func"),
+            Self::Bool(b) => write!(f, "{}", b),
+            Self::Number(n) => write!(f, "{}", n),
+            Self::String(s) => write!(f, "{}", s),
+            Self::Nil => write!(f, "Nil"),
+            Self::None => write!(f, "()")
         }
 
     }
+}
+
+impl PartialEq for LiteralType {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Callable(a), Self::Callable(b)) => Rc::ptr_eq(a, b),
+            (Self::String(a), Self::String(b)) => a == b,
+            (Self::Number(a), Self::Number(b)) => a == b,
+            (Self::Bool(a), Self::Bool(b)) => a == b,
+            (Self::Nil, Self::Nil) | (Self::None, Self::None) => true,
+            _ => false,
+        }
+    }
+}
+
+pub trait Callable {
+    fn arity(&self) -> usize;
+
+    fn call(&self, args: &Vec<LiteralType>, interpreter: &mut Interpreter, compiler: &mut Lox) -> Result<LiteralType, LoxRuntimeError>;
 }
 
 #[derive(Debug, Clone)]
@@ -193,7 +239,7 @@ impl<'a> Scanner<'a> {
     }
 
     fn scan_identifier(&mut self) {
-        while let Some(c) = self.source.get(self.current) && c.is_alphanumeric() {
+        while let Some(c) = self.source.get(self.current) && (c.is_alphanumeric() || *c == '_') {
             self.current += 1;
         }
 

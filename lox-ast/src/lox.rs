@@ -94,13 +94,13 @@ impl Lox {
         if token.get_kind() == TokenType::EOF {
             self.report(token.get_line(), " at end", message);
         } else {
-            let location : String = String::from(" at '") + token.get_lexeme().as_str() + String::from("'").as_str();
+            let location : String = " at '".to_string() + token.get_lexeme().as_str() + "'";
             self.report(token.get_line(), location.as_str(), message);
         }
     }
 
     pub fn runtime_error(&mut self, e: LoxRuntimeError) {
-        println!("{}\n[line {}]", e.msg, e.token.get_line());
+        println!("{}\n\t[line {}]", e.msg, e.token.get_line());
         self.had_runtime_error = true;
     }
 
