@@ -38,13 +38,11 @@ impl Callable for LoxFunction  {
         let function_environment: Rc<RefCell<Environment>> = Environment::new(Some(Rc::clone(&self.closure)));
 
         let Stmt::Function { name, params, body } = &self.declaration else {
-            return Err(LoxRuntimeError::new(Token::new(TokenType::NIL, "".to_string(), LiteralType::None, -1),
-                        "Attempted to call a non-function.".to_string()));
+            return Err(LoxRuntimeError::new_msg("Attempted to call a non-function.".to_string()));
         };
 
         if params.len() != args.len() {
-            return Err(LoxRuntimeError::new(Token::new(TokenType::NIL, "".to_string(), LiteralType::None, -1),
-                        "Function arguments does not match expected parameter length.".to_string()));
+            return Err(LoxRuntimeError::new_msg("Function arguments does not match expected parameter length.".to_string()));
         }
 
         for i in 0..params.len() {

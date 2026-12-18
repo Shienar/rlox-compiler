@@ -1,7 +1,28 @@
+use std::hash::{Hash, Hasher};
 use crate::token::{Token, LiteralType};
 
 #[derive(Debug, Clone)]
-pub enum Expr {
+pub struct Expr {
+    pub id: ExprID,
+    pub kind: ExprType
+}
+
+impl Expr {
+    pub fn new(kind: ExprType, next_id: &mut u64) -> Self {
+        let ret: Self = Self {
+            id: ExprID(*next_id),
+            kind
+        };
+        *next_id += 1;
+        ret
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ExprID(u64);
+
+#[derive(Debug, Clone)]
+pub enum ExprType {
     Empty,
     Binary {
         left: Box<Expr>,
@@ -81,16 +102,16 @@ fn parenthesize(name: String, expressions: &[&Box<Expr>]) -> String {
 
 /// abstract syntax tree printout
 pub fn ast_format_expr_as_lisp(expr: &Expr) -> String {
-    match expr {
-        Expr::Empty => "<empty>".to_string(),
-        Expr::Binary { left, operator, right} => parenthesize(operator.get_lexeme(), &[left, right]),
-        Expr::Grouping { expression} => parenthesize("group".to_string(), &[expression]),
-        Expr::Call { callee, paren, args , arity} => parenthesize(ast_format_expr_as_lisp(callee), args.iter().collect::<Vec<_>>().as_slice()),
-        Expr::Literal { value } => value.to_string(),
-        Expr::Unary { operator, right } => parenthesize(operator.get_lexeme(), &[right]),
-        Expr::Variable { name } => name.get_lexeme(),
-        Expr::Assign { name, value } => format!("(setf {} {})", name.get_lexeme(), ast_format_expr_as_lisp(value)),
-        Expr::Logical { left, operator, right } => parenthesize(operator.get_lexeme(), &[left, right])
+    match &expr.kind {
+        ExprType::Empty => "<empty>".to_string(),
+        ExprType::Binary { left, operator, right} => parenthesize(operator.get_lexeme(), &[&left, &right]),
+        ExprType::Grouping { expression} => parenthesize("group".to_string(), &[&expression]),
+        ExprType::Call { callee, paren, args , arity} => parenthesize(ast_format_expr_as_lisp(&callee), args.iter().collect::<Vec<_>>().as_slice()),
+        ExprType::Literal { value } => value.to_string(),
+        ExprType::Unary { operator, right } => parenthesize(operator.get_lexeme(), &[&right]),
+        ExprType::Variable { name } => name.get_lexeme(),
+        ExprType::Assign { name, value } => format!("(setf {} {})", name.get_lexeme(), ast_format_expr_as_lisp(&value)),
+        ExprType::Logical { left, operator, right } => parenthesize(operator.get_lexeme(), &[&left, &right])
     }
 }
 pub fn ast_format_stmt_as_lisp(stmt: &Stmt) -> String {

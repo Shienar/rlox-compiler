@@ -3,7 +3,8 @@ use std::io;
 use std::io::Write;
 use crate::ast::Stmt;
 use crate::interpreter::Interpreter;
-use crate::token::{Token, Scanner, TokenType};
+use crate::resolver::Resolver;
+use crate::token::{Token, Scanner, TokenType, LiteralType};
 use crate::parser::Parser;
 
 pub struct LoxParseError;
@@ -18,6 +19,13 @@ impl LoxRuntimeError {
     pub fn new(token: Token, msg: String) -> Self {
         Self {
             token,
+            msg
+        }
+    }
+
+    pub fn new_msg(msg: String) -> Self {
+        Self {
+            token: Token::new(TokenType::EOF, "".to_string(), LiteralType::None, -1),
             msg
         }
     }
@@ -56,9 +64,14 @@ impl Lox {
         let token_list = self.get_tokens(char_list);
         let statement_block = self.parse_tokens(token_list);
 
-        if self.had_compile_error == false {
-            interpreter.interpret_stmt(&statement_block, self);
+        let mut resolver: Resolver = Resolver::new(interpreter);
+        resolver.resolve_stmt(&statement_block, self);
+
+        if self.has_error() {
+            return;
         }
+
+        interpreter.interpret_stmt(&statement_block, self);
     }
 
     pub fn run_file(&mut self, path : &str) -> io::Result<()> {
@@ -100,12 +113,12 @@ impl Lox {
     }
 
     pub fn runtime_error(&mut self, e: LoxRuntimeError) {
-        println!("{}\n\t[line {}]", e.msg, e.token.get_line());
+        println!("[line {}] Error: {}", e.token.get_line(), e.msg);
         self.had_runtime_error = true;
     }
 
     pub fn report(&mut self, line: i32, location: &str, message: &str) {
-        println!("[{line}] Error{location}: {message}");
+        println!("[line {line}] Error{location}: {message}");
         self.had_compile_error = true;
     }
 }

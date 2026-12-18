@@ -1,8 +1,9 @@
-use crate::ast::{Expr, Stmt, ast_format_stmt_as_lisp};
+use crate::ast::{Expr, ExprType, ExprID, Stmt, ast_format_stmt_as_lisp};
 use crate::environment::Environment;
 use crate::token::{Callable, LiteralType, Token, TokenType};
 use crate::lox::{Lox, LoxRuntimeError};
 use crate::function::{LoxFunction, native_functions::*};
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::cell::RefCell;
 
@@ -17,6 +18,10 @@ thread_local! {
         }
         global
     }
+}
+
+thread_local! {
+    static LOCAL_VARIABLES: RefCell<HashMap<ExprID, i32>> = RefCell::new(HashMap::new());
 }
 
 pub struct Interpreter {
@@ -65,7 +70,7 @@ impl Interpreter {
             },
             Stmt::Return { keyword, value } => {
                 let mut return_value: LiteralType = LiteralType::Nil;
-                if !matches!(**value, Expr::Empty) {
+                if !matches!(value.kind, ExprType::Empty) {
                     let result: Result<LiteralType, LoxRuntimeError> = self.evaluate(value, compiler);
                     match result {
                         Ok(literal) => return_value = literal,
@@ -146,11 +151,11 @@ impl Interpreter {
     }
 
     fn evaluate(&mut self, expr: &Expr, compiler: &mut Lox) -> Result<LiteralType, LoxRuntimeError> {
-        match expr {
-            Expr::Empty => Ok(LiteralType::None),
-            Expr::Literal { value } => Ok(value.clone()),
-            Expr::Grouping { expression } => self.evaluate(expression, compiler),
-            Expr::Call { callee, paren, args, arity } => {
+        match &expr.kind {
+            ExprType::Empty => Ok(LiteralType::None),
+            ExprType::Literal { value } => Ok(value.clone()),
+            ExprType::Grouping { expression } => self.evaluate(expression, compiler),
+            ExprType::Call { callee, paren, args, arity } => {
                 let result: LiteralType = self.evaluate(callee, compiler)?;
                 let callable = match result {
                     LiteralType::Callable(callable) => callable,
@@ -173,7 +178,7 @@ impl Interpreter {
 
                 callable.call(&args_evaluated, self, compiler)
             }
-            Expr::Unary { operator, right } => {
+            ExprType::Unary { operator, right } => {
                 let eval_right: LiteralType = self.evaluate(right, compiler)?;
 
                 match operator.get_kind() {
@@ -187,18 +192,21 @@ impl Interpreter {
                     _ => unreachable!("No other unary token type.")
                 }
             },
-            Expr::Variable { name } => {
-                match self.environment.borrow().get(name, compiler) {
-                    Some(v) => Ok(v.clone()),
-                    None => Err(LoxRuntimeError::new(name.clone(), "Variable is undefined.".to_string()))
-                }
+            ExprType::Variable { name } => {
+                self.look_up_variable(name, expr, compiler)
             },
-            Expr::Assign { name, value } => {
+            ExprType::Assign { name, value } => {
                 let v: LiteralType = self.evaluate(value, compiler)?;
-                self.environment.borrow_mut().assign(name.clone(), v.clone(), compiler);
+
+                if let Some(distance) = LOCAL_VARIABLES.with_borrow(|map| map.get(&expr.id).copied()) {
+                    Environment::assign_at(&self.environment, distance, name.clone(), v.clone(), compiler);
+                } else {
+                    GLOBAL_ENVIRONMENT.with(Rc::clone).borrow_mut().assign(name.clone(), v.clone(), compiler);
+                }
+
                 Ok(v)
             }
-            Expr::Binary { left, operator, right } => {
+            ExprType::Binary { left, operator, right } => {
                 let eval_left: LiteralType = self.evaluate(left, compiler)?;
                 let eval_right: LiteralType = self.evaluate(right, compiler)?;
 
@@ -250,7 +258,7 @@ impl Interpreter {
                     _ => unreachable!(),
                 }
             },
-            Expr::Logical { left, operator, right } => {
+            ExprType::Logical { left, operator, right } => {
                 let left: LiteralType = self.evaluate(left, compiler)?;
                 if operator.get_kind() == TokenType::OR {
                     if self.is_truthy(left.clone()) {
@@ -265,6 +273,18 @@ impl Interpreter {
                 self.evaluate(right, compiler)
             }
 
+        }
+    }
+
+    pub fn resolve(&self, expr: &Expr, depth: usize) {
+        LOCAL_VARIABLES.with_borrow_mut(|map| map.insert(expr.id, depth as i32));
+    }
+
+    fn look_up_variable(&self, name: &Token, expr: &Expr, compiler: &mut Lox) -> Result<LiteralType, LoxRuntimeError> {
+        if let Some(distance) = LOCAL_VARIABLES.with_borrow(|map| map.get(&expr.id).copied()) {
+            Environment::get_at(&self.environment, distance, name.get_lexeme(), compiler).ok_or(LoxRuntimeError::new(name.clone(), "Failed to locate variable.".to_string()))
+        } else {
+            GLOBAL_ENVIRONMENT.with(Rc::clone).borrow().get_token(name, compiler).ok_or(LoxRuntimeError::new(name.clone(), "Failed to find variable definition.".to_string()))
         }
     }
 

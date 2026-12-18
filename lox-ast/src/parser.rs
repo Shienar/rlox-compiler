@@ -1,5 +1,5 @@
 use crate::token::{Token, TokenType, LiteralType};
-use crate::ast::{Expr, Stmt, ast_format_expr_as_lisp};
+use crate::ast::{Expr, ExprID, ExprType, Stmt, ast_format_expr_as_lisp};
 use crate::lox::{Lox, LoxParseError};
 
 
@@ -7,6 +7,7 @@ pub struct Parser<'a> {
     compiler: &'a mut Lox,
     tokens: Vec<Token>,
     current: usize,
+    next_id: u64,
 }
 
 // General
@@ -15,7 +16,8 @@ impl<'a> Parser<'a> {
         Self {
             tokens,
             current: 0,
-            compiler
+            compiler,
+            next_id: 0
         }
     }
 
@@ -98,8 +100,12 @@ impl<'a> Parser<'a> {
             let equals: Token = self.previous().ok_or(LoxParseError)?.clone();
             let value: Box<Expr> = self.assignment()?;
 
-            if let Expr::Variable { name } = *expr {
-                return Ok(Box::new(Expr::Assign { name, value }));
+            if let ExprType::Variable { name } = expr.kind {
+                return Ok(
+                    Box::new(
+                        Expr::new(
+                            ExprType::Assign { name, value },
+                            &mut self.next_id)));
             }
 
             self.compiler.error_from_token(equals.clone(), "Invalid assignment target.");
@@ -114,7 +120,10 @@ impl<'a> Parser<'a> {
         while self.match_token_type(&[TokenType::OR]) {
             let operator: Token = self.previous().unwrap().clone();
             let right: Box<Expr> = self.and()?;
-            left = Box::new(Expr::Logical { left, operator, right })
+            left = Box::new(
+                Expr::new(
+                    ExprType::Logical { left, operator, right },
+                    &mut self.next_id));
         }
         Ok(left)
     }
@@ -124,7 +133,10 @@ impl<'a> Parser<'a> {
         while self.match_token_type(&[TokenType::AND]) {
             let operator: Token = self.previous().unwrap().clone();
             let right: Box<Expr> = self.equality()?;
-            left = Box::new(Expr::Logical { left, operator, right })
+            left = Box::new(
+                Expr::new(
+                    ExprType::Logical { left, operator, right },
+                    &mut self.next_id));
         }
         Ok(left)
     }
@@ -135,7 +147,10 @@ impl<'a> Parser<'a> {
         while self.match_token_type(&[TokenType::BANG_EQUAL, TokenType::EQUAL_EQUAL]) {
             let operator: Token = self.previous().unwrap().clone();
             let right: Box<Expr> = self.comparison()?;
-            left = Box::new(Expr::Binary { left, operator, right })
+            left = Box::new(
+                Expr::new(
+                    ExprType::Binary { left, operator, right },
+                    &mut self.next_id));
         }
 
         Ok(left)
@@ -147,7 +162,10 @@ impl<'a> Parser<'a> {
         while self.match_token_type(&[TokenType::GREATER_EQUAL, TokenType::GREATER, TokenType::LESS_EQUAL, TokenType::LESS]) {
             let operator: Token = self.previous().unwrap().clone();
             let right: Box<Expr> = self.term()?;
-            left = Box::new(Expr::Binary { left, operator, right })
+            left = Box::new(
+                Expr::new(
+                    ExprType::Binary { left, operator, right },
+                    &mut self.next_id));
         }
 
         Ok(left)
@@ -159,7 +177,10 @@ impl<'a> Parser<'a> {
         while self.match_token_type(&[TokenType::MINUS, TokenType::PLUS]) {
             let operator: Token = self.previous().unwrap().clone();
             let right: Box<Expr> = self.factor()?;
-            left = Box::new(Expr::Binary { left, operator, right })
+            left = Box::new(
+                Expr::new(
+                    ExprType::Binary { left, operator, right },
+                    &mut self.next_id));
         }
 
         Ok(left)
@@ -171,7 +192,10 @@ impl<'a> Parser<'a> {
         while self.match_token_type(&[TokenType::SLASH, TokenType::STAR]) {
             let operator: Token = self.previous().unwrap().clone();
             let right: Box<Expr> = self.unary()?;
-            left = Box::new(Expr::Binary { left, operator, right })
+            left = Box::new(
+                Expr::new(
+                    ExprType::Binary { left, operator, right },
+                    &mut self.next_id));
         }
 
         Ok(left)
@@ -181,7 +205,11 @@ impl<'a> Parser<'a> {
         if self.match_token_type(&[TokenType::BANG, TokenType::MINUS]) {
             let operator: Token = self.previous().unwrap().clone();
             let right: Box<Expr> = self.unary()?;
-            return Ok(Box::new(Expr::Unary { operator, right }));
+            return Ok(
+                Box::new(
+                    Expr::new(
+                        ExprType::Unary { operator, right },
+                        &mut self.next_id)));
         }
 
         self.call()
@@ -206,7 +234,6 @@ impl<'a> Parser<'a> {
 
         let mut paren: Token;
         if !self.match_token_type(&[TokenType::RIGHT_PAREN]) {
-            println!("-{}", self.tokens[self.current]);
             loop {
                 args.push(self.expression()?);
 
@@ -227,28 +254,56 @@ impl<'a> Parser<'a> {
         }
 
         let arity: usize = args.len();
-        Ok(Box::new(Expr::Call { callee, paren, args, arity }))
+        Ok(
+            Box::new(
+                Expr::new(
+                    ExprType::Call { callee, paren, args, arity },
+                    &mut self.next_id)))
     }
 
     fn primary(&mut self) -> Result<Box<Expr>, LoxParseError> {
         if self.match_token_type(&[TokenType::FALSE]) {
-            return Ok(Box::new(Expr::Literal { value: LiteralType::Bool(false) }))
+            return Ok(
+                Box::new(
+                    Expr::new(
+                        ExprType::Literal { value: LiteralType::Bool(false) },
+                        &mut self.next_id)));
         } else if self.match_token_type(&[TokenType::TRUE]) {
-            return Ok(Box::new(Expr::Literal { value: LiteralType::Bool(true) }))
+            return Ok(
+                Box::new(
+                    Expr::new(
+                        ExprType::Literal { value: LiteralType::Bool(true) },
+                        &mut self.next_id)));
         } else if self.match_token_type(&[TokenType::NIL]) {
-            return Ok(Box::new(Expr::Literal { value: LiteralType::Nil }))
+            return Ok(
+                Box::new(
+                    Expr::new(
+                        ExprType::Literal { value: LiteralType::Nil },
+                        &mut self.next_id)));
         } else if self.match_token_type(&[TokenType::NUMBER, TokenType::STRING]) {
-            return Ok(Box::new(Expr::Literal { value: self.previous().unwrap().get_literal() }))
+            return Ok(
+                Box::new(
+                    Expr::new(
+                        ExprType::Literal { value: self.previous().unwrap().get_literal() },
+                        &mut self.next_id)));
         }
 
         if self.match_token_type(&[TokenType::IDENTIFIER]) {
-            return Ok(Box::new(Expr::Variable { name: self.previous().unwrap().clone() }))
+            return Ok(
+                Box::new(
+                    Expr::new(
+                        ExprType::Variable { name: self.previous().unwrap().clone() },
+                        &mut self.next_id)));
         }
 
         if self.match_token_type(&[TokenType::LEFT_PAREN]) {
             let expr : Box<Expr> = self.expression()?;
             self.consume(&TokenType::RIGHT_PAREN, "Expect ')' after expression.")?;
-            return Ok(Box::new(Expr::Grouping { expression: expr }));
+            return Ok(
+                Box::new(
+                    Expr::new(
+                        ExprType::Grouping { expression: expr },
+                        &mut self.next_id)));
         }
         Err(LoxParseError)
     }
@@ -317,7 +372,10 @@ impl<'a> Parser<'a> {
                                     .ok_or(LoxParseError)?
                                     .clone();
 
-        let mut var: Box<Expr> = Box::new(Expr::Literal { value: LiteralType::Nil });
+        let mut var: Box<Expr> = Box::new(
+            Expr::new(
+                ExprType::Literal { value: LiteralType::Nil },
+                &mut self.next_id));
         if self.match_token_type(&[TokenType::EQUAL]) {
             var = self.expression()?;
         }
@@ -356,7 +414,11 @@ impl<'a> Parser<'a> {
             initializer = Some(self.expression_statement()?);
         }
 
-        let mut condition: Option<Box<Expr>> = Some(Box::new(Expr::Literal { value: LiteralType::Bool(true) }));
+        let mut condition: Option<Box<Expr>> = Some(
+            Box::new(
+                Expr::new(
+                    ExprType::Literal { value: LiteralType::Bool(true) },
+                    &mut self.next_id)));
         if !self.check(&TokenType::SEMICOLON) {
             condition = Some(self.expression()?);
         }
@@ -399,7 +461,7 @@ impl<'a> Parser<'a> {
     fn return_statement(&mut self) -> Result<Stmt, LoxParseError> {
         let keyword: Token = self.previous().ok_or(LoxParseError)?.clone();
 
-        let mut value: Box<Expr> = Box::new(Expr::Empty);
+        let mut value: Box<Expr> = Box::new(Expr::new(ExprType::Empty, &mut self.next_id));
         if !self.check(&TokenType::SEMICOLON) {
             value = self.expression()?;
         }
