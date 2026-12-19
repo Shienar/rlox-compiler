@@ -3,6 +3,7 @@ use crate::environment::Environment;
 use crate::token::{Callable, LiteralType, Token, TokenType};
 use crate::lox::{Lox, LoxRuntimeError};
 use crate::function::{LoxFunction, native_functions::*};
+use crate::class::LoxClass;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::cell::RefCell;
@@ -59,15 +60,31 @@ impl Interpreter {
                 _ = self.evaluate(expr, compiler);
             },
             Stmt::Function { name, params, body } => {
-                let function: Rc<LoxFunction> = Rc::new(LoxFunction::new(stmt.clone(), self.environment.clone()));
+                let function: Rc<LoxFunction> = Rc::new(LoxFunction::new(stmt.clone(), self.environment.clone(), false));
                 self.environment.borrow_mut().define(name.get_lexeme(), LiteralType::Callable(function));
             },
+            Stmt::Class { name, methods } => {
+                self.environment.borrow_mut().define(name.get_lexeme(), LiteralType::Nil);
+
+                let mut mapped_methods: HashMap<String, LoxFunction> = HashMap::new();
+                for method in methods {
+                    if let Stmt::Function { name, params, body } = method {
+                        mapped_methods.insert(
+                            name.get_lexeme(),
+                            LoxFunction::new(method.clone(), Rc::clone(&self.environment), name.get_lexeme().eq(&"init".to_string()))
+                        );
+                    }
+                }
+
+                let lox_class: LoxClass = LoxClass::new(name.get_lexeme(), mapped_methods);
+                self.environment.borrow_mut().assign(name.clone(), LiteralType::Callable(Rc::new(lox_class)), compiler);
+            }
             Stmt::Print(expr) => {
                 match self.evaluate(expr, compiler) {
                     Ok(literal) => println!("{}", literal),
                     Err(e) => compiler.runtime_error(e)
                 }
-            },
+            }
             Stmt::Return { keyword, value } => {
                 let mut return_value: LiteralType = LiteralType::Nil;
                 if !matches!(value.kind, ExprType::Empty) {
@@ -178,6 +195,17 @@ impl Interpreter {
 
                 callable.call(&args_evaluated, self, compiler)
             }
+            ExprType::Get { name, object } => {
+                let result: LiteralType = self.evaluate(object, compiler)?;
+                if let LiteralType::ClassInstance(instance) = result {
+                    return instance.get(name);
+                }
+
+                Err(LoxRuntimeError::new(name.clone(), "Only instances have properties.".to_string()))
+            }
+            ExprType::This { keyword } => {
+                self.look_up_variable(keyword, expr, compiler)
+            }
             ExprType::Unary { operator, right } => {
                 let eval_right: LiteralType = self.evaluate(right, compiler)?;
 
@@ -205,6 +233,17 @@ impl Interpreter {
                 }
 
                 Ok(v)
+            }
+            ExprType::Set { object, name, value } => {
+                let mut obj: LiteralType = self.evaluate(object, compiler)?;
+
+                if let LiteralType::ClassInstance(instance) = &mut obj {
+                    let v: LiteralType = self.evaluate(value, compiler)?;
+                    instance.set(name, v.clone());
+                    return Ok(v);
+                }
+
+                Err(LoxRuntimeError::new(name.clone(), "Only instances have fields.".to_string()))
             }
             ExprType::Binary { left, operator, right } => {
                 let eval_left: LiteralType = self.evaluate(left, compiler)?;

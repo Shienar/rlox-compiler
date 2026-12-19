@@ -5,6 +5,7 @@ use crate::token::{LiteralType, Token, TokenType};
 use std::cell::{Ref, RefCell};
 use std::rc::Rc;
 
+#[derive(Debug)]
 pub struct Environment {
     enclosing_environment: Option<Rc<RefCell<Self>>>,
     values: HashMap<String, LiteralType>,

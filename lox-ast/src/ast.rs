@@ -35,6 +35,10 @@ pub enum ExprType {
         args: Vec<Box<Expr>>,
         arity: usize,
     },
+    Get {
+        name: Token,
+        object: Box<Expr>,
+    },
     Grouping {
         expression: Box<Expr>
     },
@@ -49,6 +53,14 @@ pub enum ExprType {
     Unary {
         operator: Token,
         right: Box<Expr>
+    },
+    Set {
+        object: Box<Expr>,
+        name: Token,
+        value: Box<Expr>,
+    },
+    This {
+        keyword: Token,
     },
     Variable {
         name: Token
@@ -78,6 +90,10 @@ pub enum Stmt {
         initializer: Box<Expr>
     },
     Block(Vec<Stmt>),
+    Class {
+        name: Token,
+        methods: Vec<Stmt>
+    },
     If {
         condition: Box<Expr>,
         then_branch: Box<Stmt>,
@@ -111,7 +127,8 @@ pub fn ast_format_expr_as_lisp(expr: &Expr) -> String {
         ExprType::Unary { operator, right } => parenthesize(operator.get_lexeme(), &[&right]),
         ExprType::Variable { name } => name.get_lexeme(),
         ExprType::Assign { name, value } => format!("(setf {} {})", name.get_lexeme(), ast_format_expr_as_lisp(&value)),
-        ExprType::Logical { left, operator, right } => parenthesize(operator.get_lexeme(), &[&left, &right])
+        ExprType::Logical { left, operator, right } => parenthesize(operator.get_lexeme(), &[&left, &right]),
+        _ => "<unhandled expr>".to_string(),
     }
 }
 pub fn ast_format_stmt_as_lisp(stmt: &Stmt) -> String {
@@ -153,5 +170,6 @@ pub fn ast_format_stmt_as_lisp(stmt: &Stmt) -> String {
         Stmt::While { condition, body } => format!("(while ({})\n({}))\n",
                                                                         ast_format_expr_as_lisp(condition),
                                                                         ast_format_stmt_as_lisp(body)),
+        Stmt::Class { name, methods } => format!("(defclass {} ...)", name.get_lexeme())
     }
 }

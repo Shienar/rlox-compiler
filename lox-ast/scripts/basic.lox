@@ -1,5 +1,7 @@
+// comment test. #^%EFDCXSGDFBNFCNBCVBNXCBSFASFFdgasjdghi4htio34n,vc,b  cvmb
+
 var language = "lox";
-print language;
+print language; //another random comment. dfvsd,v ,dmsbf jbrkj231r5235^%@#^$32
 
 var snake_case = 1;
 print snake_case;

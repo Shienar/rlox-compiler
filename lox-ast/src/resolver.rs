@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use crate::ast::{Expr, ExprType, Stmt};
+use crate::function::LoxFunction;
 use crate::interpreter::Interpreter;
 use crate::lox::Lox;
 use crate::token::{LiteralType, Token};
@@ -8,12 +9,21 @@ use crate::token::{LiteralType, Token};
 enum FunctionType {
     NONE,
     FUNCTION,
+    INITIALIZER,
+    METHOD,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ClassType {
+    NONE,
+    CLASS,
 }
 
 pub struct Resolver<'a> {
     interpreter: &'a mut Interpreter,
     scopes: Vec<HashMap<String, bool>>,
     current_function: FunctionType,
+    current_class: ClassType,
 }
 
 impl<'a> Resolver<'a> {
@@ -23,6 +33,7 @@ impl<'a> Resolver<'a> {
             interpreter,
             scopes: Vec::new(),
             current_function: FunctionType::NONE,
+            current_class: ClassType::NONE,
         }
     }
 
@@ -65,12 +76,42 @@ impl<'a> Resolver<'a> {
                 }
 
                 if !matches!(value.kind, ExprType::Literal { value: LiteralType::Nil }) {
+                    if self.current_function == FunctionType::INITIALIZER {
+                        compiler.error_from_token(keyword.clone(), "Cannot return a value from initializer.");
+                    }
                     self.resolve_expr(value, compiler);
                 }
             }
             Stmt::While { condition, body } => {
                 self.resolve_expr(condition, compiler);
                 self.resolve_stmt(body, compiler);
+            }
+            Stmt::Class { name, methods } => {
+                let enclosing_class: ClassType = self.current_class;
+                self.current_class = ClassType::CLASS;
+
+                self.declare(name, compiler);
+                self.define(name);
+
+                self.begin_scope();
+                self.scopes.last_mut().
+                    expect("Vector is empty after pushing to vector.").
+                        insert("this".to_string(), true);
+
+                for method in methods {
+                    if let Stmt::Function { name: method_name, params, body } = method {
+                        let kind: FunctionType = if method_name.get_lexeme().eq(&"init".to_string()) {
+                            FunctionType::INITIALIZER
+                        } else {
+                            FunctionType::METHOD
+                        };
+
+                        self.resolve_function(method, kind, compiler);
+                    }
+                }
+
+                self.end_scope();
+                self.current_class = enclosing_class;
             }
             _ => ()
         }
@@ -100,6 +141,7 @@ impl<'a> Resolver<'a> {
             ExprType::Variable { name } => {
                 if let Some(scope) = self.scopes.last_mut() && let Some(existing) = scope.get(&name.get_lexeme()) && *existing == false {
                     compiler.error_from_token(name.clone(), "Can't read local variable in its own initializer.");
+                    return;
                 }
 
                 self.resolve_local(expr, name);
@@ -107,6 +149,18 @@ impl<'a> Resolver<'a> {
             ExprType::Assign { name, value } => {
                 self.resolve_expr(value, compiler);
                 self.resolve_local(expr, name);
+            }
+            ExprType::Set { object, name, value } => {
+                self.resolve_expr(object, compiler);
+                self.resolve_expr(value, compiler);
+            }
+            ExprType::This { keyword } => {
+                if self.current_class == ClassType::NONE {
+                    compiler.error_from_token(keyword.clone(), "Attempted to use 'this' outside of a class.");
+                    return;
+                }
+
+                self.resolve_local(expr, keyword);
             }
             ExprType::Binary { left, operator, right } => {
                 self.resolve_expr(left, compiler);
@@ -117,6 +171,9 @@ impl<'a> Resolver<'a> {
                 for arg in args {
                     self.resolve_expr(arg, compiler);
                 }
+            }
+            ExprType::Get { name, object } => {
+                self.resolve_expr(object, compiler);
             }
             ExprType::Grouping { expression } => {
                 self.resolve_expr(expression, compiler);
@@ -129,7 +186,7 @@ impl<'a> Resolver<'a> {
                 self.resolve_expr(right, compiler);
             }
             ExprType::Literal { value } => (),
-            ExprType::Empty => ()
+            ExprType::Empty => (),
         }
     }
 

@@ -1,7 +1,7 @@
 use std::{rc::Rc, str, sync};
 use core::fmt;
 use std::collections;
-use crate::{interpreter::Interpreter, lox::{Lox, LoxRuntimeError}};
+use crate::{class::{LoxClass, LoxClassInstance}, function::LoxFunction, interpreter::Interpreter, lox::{Lox, LoxRuntimeError}};
 
 static KEYWORDS_MAP: sync::LazyLock<collections::HashMap<&'static str, TokenType>> = sync::LazyLock::new(|| {
     collections::HashMap::from([
@@ -54,6 +54,7 @@ impl fmt::Display for TokenType {
 }
 
 pub enum LiteralType {
+    ClassInstance(LoxClassInstance),
     Callable(Rc<dyn Callable>),
     String(String),
     Number(f64),
@@ -65,6 +66,7 @@ pub enum LiteralType {
 impl Clone for LiteralType {
     fn clone(&self) -> Self {
         match self {
+            Self::ClassInstance(c) => Self::ClassInstance(c.clone()),
             Self::Callable(c) => Self::Callable(Rc::clone(c)),
             Self::String(s) => Self::String(s.clone()),
             Self::Number(n) => Self::Number(*n),
@@ -78,6 +80,7 @@ impl Clone for LiteralType {
 impl fmt::Debug for LiteralType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::ClassInstance(c) => write!(f, "{c}"),
             Self::Callable(_) => write!(f, "func"),
             Self::Bool(b) => f.debug_tuple("Bool").field(b).finish(),
             Self::Number(n) => f.debug_tuple("Number").field(n).finish(),
@@ -91,7 +94,8 @@ impl fmt::Debug for LiteralType {
 impl fmt::Display for LiteralType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Callable(func) => write!(f, "func"),
+            Self::ClassInstance(c) => write!(f, "{c}"),
+            Self::Callable(_) => write!(f, "func"),
             Self::Bool(b) => write!(f, "{}", b),
             Self::Number(n) => write!(f, "{}", n),
             Self::String(s) => write!(f, "{}", s),

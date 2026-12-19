@@ -11,6 +11,7 @@ mod interpreter;
 mod environment;
 mod function;
 mod resolver;
+mod class;
 
 fn main() {
     let args: Vec<String> = env::args().collect();

@@ -1,3 +1,4 @@
+use crate::class::LoxClassInstance;
 use crate::environment::Environment;
 use crate::function;
 use crate::lox::{Lox, LoxRuntimeError};
@@ -10,17 +11,26 @@ use std::cell::RefCell;
 
 pub mod native_functions;
 
+#[derive(Debug, Clone)]
 pub struct LoxFunction {
     declaration: Stmt,
-    closure: Rc<RefCell<Environment>>
+    closure: Rc<RefCell<Environment>>,
+    is_initializer: bool,
 }
 
 impl LoxFunction {
-    pub fn new(declaration: Stmt, closure: Rc<RefCell<Environment>>) -> Self {
+    pub fn new(declaration: Stmt, closure: Rc<RefCell<Environment>>, is_initializer: bool) -> Self {
         Self {
             declaration,
-            closure
+            closure,
+            is_initializer,
         }
+    }
+
+    pub fn bind(&self, instance: &LoxClassInstance) -> Self {
+        let env: Rc<RefCell<Environment>> = Environment::new(Some(self.closure.clone()));
+        env.borrow_mut().define("this".to_string(), LiteralType::ClassInstance(instance.clone()));
+        LoxFunction::new(self.declaration.clone(), env, self.is_initializer)
     }
 }
 
@@ -51,15 +61,20 @@ impl Callable for LoxFunction  {
 
         interpreter.set_environment(function_environment);
 
-        let mut return_value: LiteralType = LiteralType::Nil;
         let return_result: Result<(), LiteralType> = interpreter.interpret_stmt(&body, compiler);
-        match return_result {
-            Ok(..) => (),
-            Err(literal) => return_value = literal,
-        }
+
+        let return_value: Result<LiteralType, LoxRuntimeError> = if self.is_initializer {
+            Environment::get_at(&self.closure, 0, "this".to_string(), compiler).
+                ok_or(LoxRuntimeError::new_msg("Cannot find 'this' in class initializer scope.".to_string()))
+        } else  {
+            match return_result {
+                Ok(..) => Ok(LiteralType::Nil),
+                Err(literal) => Ok(literal),
+            }
+        };
 
         interpreter.set_environment(old_environment);
-        Ok(return_value)
+        return_value
     }
 }
 

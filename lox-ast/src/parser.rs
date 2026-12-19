@@ -106,6 +106,12 @@ impl<'a> Parser<'a> {
                         Expr::new(
                             ExprType::Assign { name, value },
                             &mut self.next_id)));
+            } else if let ExprType::Get { name, object } = expr.kind {
+                return Ok(
+                    Box::new(
+                        Expr::new(
+                            ExprType::Set { object, name, value },
+                            &mut self.next_id)));
             }
 
             self.compiler.error_from_token(equals.clone(), "Invalid assignment target.");
@@ -221,6 +227,14 @@ impl<'a> Parser<'a> {
         loop {
             if self.match_token_type(&[TokenType::LEFT_PAREN]) {
                 expr = self.finish_call(expr)?;
+            } else if self.match_token_type(&[TokenType::DOT]) {
+                let name: Token = self.consume(&TokenType::IDENTIFIER, "Expected property name after '.'.")?.
+                                        ok_or(LoxParseError)?
+                                            .clone();
+                expr = Box::new(
+                            Expr::new(
+                                ExprType::Get { name, object: expr },
+                                &mut self.next_id))
             } else {
                 break;
             }
@@ -288,6 +302,14 @@ impl<'a> Parser<'a> {
                         &mut self.next_id)));
         }
 
+        if self.match_token_type(&[TokenType::THIS]) {
+            return Ok(
+                Box::new(
+                    Expr::new(
+                        ExprType::This { keyword: self.previous().unwrap().clone() },
+                        &mut self.next_id)));
+        }
+
         if self.match_token_type(&[TokenType::IDENTIFIER]) {
             return Ok(
                 Box::new(
@@ -321,7 +343,9 @@ impl<'a> Parser<'a> {
     }
 
     fn declaration(&mut self) -> Result<Stmt, LoxParseError> {
-        if self.match_token_type(&[TokenType::FUN]) {
+        if self.match_token_type(&[TokenType::CLASS]) {
+            return self.class_declaration();
+        } else if self.match_token_type(&[TokenType::FUN]) {
             return self.function_declaration("function".to_string());
         } else if self.match_token_type(&[TokenType::VAR]) {
             return self.var_statement();
@@ -337,11 +361,27 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn class_declaration(&mut self) -> Result<Stmt, LoxParseError> {
+        let name: Token = self.consume(&TokenType::IDENTIFIER, &format!("Expected a class name"))?
+                            .ok_or(LoxParseError)?
+                            .clone();
+        self.consume(&TokenType::LEFT_BRACE, "Expected a '{' before class body")?;
+
+        let mut methods: Vec<Stmt> = Vec::new();
+        while !self.check(&TokenType::RIGHT_BRACE) {
+            methods.push(self.function_declaration("method".to_string())?);
+        }
+
+        self.consume(&TokenType::RIGHT_BRACE, "Expected a '}' after class body")?;
+
+        Ok(Stmt::Class { name, methods })
+    }
+
     fn function_declaration(&mut self, kind: String) -> Result<Stmt, LoxParseError> {
         let name: Token = self.consume(&TokenType::IDENTIFIER, &format!("Expected a {kind} name"))?
                                     .ok_or(LoxParseError)?
                                     .clone();
-        self.consume(&TokenType::LEFT_PAREN, &format!("Expected a '(' after {kind} name"));
+        self.consume(&TokenType::LEFT_PAREN, &format!("Expected a '(' after {kind} name"))?;
 
         let mut params: Vec<Token> = Vec::new();
         if !self.check(&TokenType::RIGHT_PAREN) {
@@ -360,8 +400,8 @@ impl<'a> Parser<'a> {
             }
         }
 
-        self.consume(&TokenType::RIGHT_PAREN, &format!("Expected a ')' after {kind}'s parameters"));
-        self.consume(&TokenType::LEFT_BRACE, &format!("Expected a '{{' before {kind}'s body"));
+        self.consume(&TokenType::RIGHT_PAREN, &format!("Expected a ')' after {kind}'s parameters"))?;
+        self.consume(&TokenType::LEFT_BRACE, &format!("Expected a '{{' before {kind}'s body"))?;
         let body: Box<Stmt> = Box::new(self.block_statement()?);
         Ok(Stmt::Function { name, params, body })
 
@@ -466,7 +506,7 @@ impl<'a> Parser<'a> {
             value = self.expression()?;
         }
 
-        self.consume(&TokenType::SEMICOLON,  "Expect ';' after return value.");
+        self.consume(&TokenType::SEMICOLON,  "Expect ';' after return value.")?;
         Ok(Stmt::Return { keyword, value })
     }
 
