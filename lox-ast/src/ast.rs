@@ -59,6 +59,10 @@ pub enum ExprType {
         name: Token,
         value: Box<Expr>,
     },
+    Super {
+        keyword: Token,
+        method: Token,
+    },
     This {
         keyword: Token,
     },
@@ -92,6 +96,7 @@ pub enum Stmt {
     Block(Vec<Stmt>),
     Class {
         name: Token,
+        superclass: Box<Expr>,
         methods: Vec<Stmt>
     },
     If {
@@ -170,6 +175,6 @@ pub fn ast_format_stmt_as_lisp(stmt: &Stmt) -> String {
         Stmt::While { condition, body } => format!("(while ({})\n({}))\n",
                                                                         ast_format_expr_as_lisp(condition),
                                                                         ast_format_stmt_as_lisp(body)),
-        Stmt::Class { name, methods } => format!("(defclass {} ...)", name.get_lexeme())
+        Stmt::Class { name, superclass, methods } => format!("(defclass {} ...)", name.get_lexeme())
     }
 }

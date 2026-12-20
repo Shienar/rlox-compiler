@@ -5,6 +5,7 @@ use crate::lox::{Lox, LoxRuntimeError};
 use crate::ast::Stmt;
 use crate::interpreter::Interpreter;
 use crate::token::{Callable, LiteralType, Token, TokenType};
+use std::any::Any;
 use std::fmt;
 use std::rc::Rc;
 use std::cell::RefCell;
@@ -35,6 +36,14 @@ impl LoxFunction {
 }
 
 impl Callable for LoxFunction  {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn as_any_rc(self: Rc<Self>) -> Rc<dyn Any> {
+        self
+    }
+
     fn arity(&self) -> usize {
         let Stmt::Function { name, params, body } = &self.declaration else {
             return 0

@@ -1,3 +1,5 @@
+use std::any::Any;
+use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use crate::interpreter::Interpreter;
 use crate::token::{LiteralType, Callable};
@@ -5,6 +7,14 @@ use crate::lox::{Lox, LoxRuntimeError};
 
 pub struct NativeClock;
 impl Callable for NativeClock {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn as_any_rc(self: Rc<Self>) -> Rc<dyn Any> {
+        self
+    }
+
     fn arity(&self) -> usize {
         0
     }

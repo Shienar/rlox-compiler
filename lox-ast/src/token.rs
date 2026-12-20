@@ -1,4 +1,4 @@
-use std::{rc::Rc, str, sync};
+use std::{any::Any, rc::Rc, str, sync};
 use core::fmt;
 use std::collections;
 use crate::{class::{LoxClass, LoxClassInstance}, function::LoxFunction, interpreter::Interpreter, lox::{Lox, LoxRuntimeError}};
@@ -120,6 +120,9 @@ impl PartialEq for LiteralType {
 }
 
 pub trait Callable {
+    fn as_any(&self) -> &dyn Any;
+    fn as_any_rc(self: Rc<Self>) -> Rc<dyn Any>;
+
     fn arity(&self) -> usize;
 
     fn call(&self, args: &Vec<LiteralType>, interpreter: &mut Interpreter, compiler: &mut Lox) -> Result<LiteralType, LoxRuntimeError>;

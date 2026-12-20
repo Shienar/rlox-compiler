@@ -1,3 +1,4 @@
+use std::any::Any;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
@@ -11,6 +12,7 @@ use crate::token::{Callable, LiteralType, Token, TokenType};
 #[derive(Debug, Clone)]
 pub struct LoxClass {
     name: String,
+    superclass: Option<Rc<LoxClass>>,
     methods: Rc<RefCell<HashMap<String, LoxFunction>>>,
 }
 
@@ -21,9 +23,17 @@ impl fmt::Display for LoxClass {
 }
 
 impl LoxClass {
-    pub fn new(name: String, methods: HashMap<String, LoxFunction>) -> Self {
+    pub fn new(name: String, superclass: LiteralType, methods: HashMap<String, LoxFunction>) -> Self {
+        let mut superclass_as_class: Option<Rc<LoxClass>> = None;
+        if let LiteralType::Callable(class) = superclass {;
+            if let Some(sc) = class.as_any_rc().downcast::<LoxClass>().ok() {
+                superclass_as_class = Some(Rc::clone(&sc));
+            }
+        }
+
         Self {
             name,
+            superclass: superclass_as_class,
             methods: Rc::new(RefCell::new(methods)),
         }
     }
@@ -32,11 +42,23 @@ impl LoxClass {
         if let Some(val) = self.methods.borrow().get(name){
             return Some(val.clone());
         }
+
+        if let Some(superclass) = &self.superclass {
+            return superclass.find_method(name);
+        }
         None
     }
 }
 
 impl Callable for LoxClass {
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn as_any_rc(self: Rc<Self>) -> Rc<dyn Any> {
+        self
+    }
+
     fn arity(&self) -> usize {
         if let Some(function) = self.find_method(&"init".to_string()) {
             return function.arity();

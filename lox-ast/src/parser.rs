@@ -300,25 +300,28 @@ impl<'a> Parser<'a> {
                     Expr::new(
                         ExprType::Literal { value: self.previous().unwrap().get_literal() },
                         &mut self.next_id)));
-        }
-
-        if self.match_token_type(&[TokenType::THIS]) {
+        } else if self.match_token_type(&[TokenType::SUPER]) {
+            let keyword: Token  = self.previous().unwrap().clone();
+            self.consume(&TokenType::DOT, "Expected '.' after 'super'.")?;
+            let method: Token = self.consume(&TokenType::IDENTIFIER, "Expect superclass method name.")?.ok_or(LoxParseError)?.clone();
+            return Ok(
+                Box::new(
+                    Expr::new(
+                        ExprType::Super { keyword, method },
+                        &mut self.next_id)));
+        } else if self.match_token_type(&[TokenType::THIS]) {
             return Ok(
                 Box::new(
                     Expr::new(
                         ExprType::This { keyword: self.previous().unwrap().clone() },
                         &mut self.next_id)));
-        }
-
-        if self.match_token_type(&[TokenType::IDENTIFIER]) {
+        } else if self.match_token_type(&[TokenType::IDENTIFIER]) {
             return Ok(
                 Box::new(
                     Expr::new(
                         ExprType::Variable { name: self.previous().unwrap().clone() },
                         &mut self.next_id)));
-        }
-
-        if self.match_token_type(&[TokenType::LEFT_PAREN]) {
+        } else if self.match_token_type(&[TokenType::LEFT_PAREN]) {
             let expr : Box<Expr> = self.expression()?;
             self.consume(&TokenType::RIGHT_PAREN, "Expect ')' after expression.")?;
             return Ok(
@@ -365,8 +368,17 @@ impl<'a> Parser<'a> {
         let name: Token = self.consume(&TokenType::IDENTIFIER, &format!("Expected a class name"))?
                             .ok_or(LoxParseError)?
                             .clone();
-        self.consume(&TokenType::LEFT_BRACE, "Expected a '{' before class body")?;
 
+        let mut superclass: Box<Expr> = Box::new(Expr::new(ExprType::Empty, &mut self.next_id));
+        if self.match_token_type(&[TokenType::LESS]) {
+            self.consume(&TokenType::IDENTIFIER, &format!("Expected a superclass name"))?;
+            superclass = Box::new(
+                Expr::new(
+                    ExprType::Variable { name: self.previous().ok_or(LoxParseError)?.clone() },
+                    &mut self.next_id));
+        }
+
+        self.consume(&TokenType::LEFT_BRACE, "Expected a '{' before class body")?;
         let mut methods: Vec<Stmt> = Vec::new();
         while !self.check(&TokenType::RIGHT_BRACE) {
             methods.push(self.function_declaration("method".to_string())?);
@@ -374,7 +386,7 @@ impl<'a> Parser<'a> {
 
         self.consume(&TokenType::RIGHT_BRACE, "Expected a '}' after class body")?;
 
-        Ok(Stmt::Class { name, methods })
+        Ok(Stmt::Class { name, superclass, methods })
     }
 
     fn function_declaration(&mut self, kind: String) -> Result<Stmt, LoxParseError> {

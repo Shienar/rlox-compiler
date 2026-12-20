@@ -3,7 +3,7 @@ use crate::environment::Environment;
 use crate::token::{Callable, LiteralType, Token, TokenType};
 use crate::lox::{Lox, LoxRuntimeError};
 use crate::function::{LoxFunction, native_functions::*};
-use crate::class::LoxClass;
+use crate::class::{LoxClass, LoxClassInstance};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::cell::RefCell;
@@ -63,8 +63,26 @@ impl Interpreter {
                 let function: Rc<LoxFunction> = Rc::new(LoxFunction::new(stmt.clone(), self.environment.clone(), false));
                 self.environment.borrow_mut().define(name.get_lexeme(), LiteralType::Callable(function));
             },
-            Stmt::Class { name, methods } => {
+            Stmt::Class { name, superclass, methods } => {
+                let mut superclass_evaluated: LiteralType = LiteralType::Nil;
+                if let ExprType::Variable { name: superclass_name } = &superclass.kind {
+                    match self.evaluate(superclass, compiler) {
+                        Ok(literal) => superclass_evaluated = literal,
+                        Err(e) => compiler.runtime_error(e)
+                    }
+
+                    let LiteralType::Callable(..) = superclass_evaluated else {
+                        compiler.runtime_error(LoxRuntimeError::new(name.clone(), "Superclass must be a class.".to_string()));
+                        return (Ok(()));
+                    };
+                }
+
                 self.environment.borrow_mut().define(name.get_lexeme(), LiteralType::Nil);
+
+                if superclass_evaluated != LiteralType::Nil {
+                    self.environment = Environment::new(Some(self.environment.clone()));
+                    self.environment.borrow_mut().define("super".to_string(), superclass_evaluated.clone());
+                }
 
                 let mut mapped_methods: HashMap<String, LoxFunction> = HashMap::new();
                 for method in methods {
@@ -76,7 +94,11 @@ impl Interpreter {
                     }
                 }
 
-                let lox_class: LoxClass = LoxClass::new(name.get_lexeme(), mapped_methods);
+                let lox_class: LoxClass = LoxClass::new(name.get_lexeme(), superclass_evaluated.clone(), mapped_methods);
+
+                if superclass_evaluated != LiteralType::Nil {
+                    self.set_environment(Environment::ancestor(&self.environment, 1).unwrap());
+                }
                 self.environment.borrow_mut().assign(name.clone(), LiteralType::Callable(Rc::new(lox_class)), compiler);
             }
             Stmt::Print(expr) => {
@@ -205,6 +227,38 @@ impl Interpreter {
             }
             ExprType::This { keyword } => {
                 self.look_up_variable(keyword, expr, compiler)
+            }
+            ExprType::Super { keyword, method } => {
+                let Some(distance) = LOCAL_VARIABLES.with_borrow(|map| map.get(&expr.id).copied()) else {
+                    return Err(LoxRuntimeError::new(keyword.clone(), "Cannot find superclass.".to_string()));
+                };
+
+                let superclass: LiteralType = Environment::get_at(&self.environment, distance, "super".to_string(), compiler)
+                                                .ok_or(LoxRuntimeError::new(keyword.clone(), "Cannot locate 'super' class.".to_string()))?;
+
+                let instance_literal: LiteralType = Environment::get_at(&self.environment, distance - 1, "this".to_string(), compiler)
+                                                .ok_or(LoxRuntimeError::new(keyword.clone(), "Cannot locate 'this' class.".to_string()))?;
+                let LiteralType::ClassInstance(instance) = instance_literal else {
+                    return Err(LoxRuntimeError::new(keyword.clone(), "Cannot extract 'this' class.".to_string()));
+                };
+
+                let method_option: Option<LoxFunction> = if let LiteralType::Callable(callable_superclass_any) = superclass {
+                    let callable_superclass_option = callable_superclass_any.as_any_rc().downcast::<LoxClass>().ok();
+                    if let Some(callable_superclass) = callable_superclass_option {
+                        callable_superclass.find_method(&method.get_lexeme())
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                let Some(method) = method_option else {
+                    return Err(LoxRuntimeError::new(keyword.clone(), format!("Undefined superclass method {}.", method.get_lexeme())));
+                };
+
+
+
+                Ok(LiteralType::Callable(Rc::new(method.bind(&instance))))
             }
             ExprType::Unary { operator, right } => {
                 let eval_right: LiteralType = self.evaluate(right, compiler)?;

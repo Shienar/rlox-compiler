@@ -17,6 +17,7 @@ enum FunctionType {
 enum ClassType {
     NONE,
     CLASS,
+    SUBCLASS,
 }
 
 pub struct Resolver<'a> {
@@ -73,11 +74,13 @@ impl<'a> Resolver<'a> {
             Stmt::Return { keyword, value } => {
                 if self.current_function == FunctionType::NONE {
                     compiler.error_from_token(keyword.clone(), "Cannot return from top-level code.");
+                    return;
                 }
 
                 if !matches!(value.kind, ExprType::Literal { value: LiteralType::Nil }) {
                     if self.current_function == FunctionType::INITIALIZER {
                         compiler.error_from_token(keyword.clone(), "Cannot return a value from initializer.");
+                        return;
                     }
                     self.resolve_expr(value, compiler);
                 }
@@ -86,12 +89,27 @@ impl<'a> Resolver<'a> {
                 self.resolve_expr(condition, compiler);
                 self.resolve_stmt(body, compiler);
             }
-            Stmt::Class { name, methods } => {
+            Stmt::Class { name, superclass, methods } => {
                 let enclosing_class: ClassType = self.current_class;
                 self.current_class = ClassType::CLASS;
 
                 self.declare(name, compiler);
                 self.define(name);
+
+                if let ExprType::Variable { name: superclass_name } = &superclass.kind {
+                    if name.get_lexeme().eq(&superclass_name.get_lexeme()) {
+                        compiler.error_from_token(superclass_name.clone(), "A class cannot inherit from itself.");
+                        return;
+                    }
+
+                    self.current_class = ClassType::SUBCLASS;
+                    self.resolve_expr(&superclass, compiler);
+
+                    self.begin_scope();
+                    self.scopes.last_mut().
+                        expect("Vector is empty after pushing to vector.").
+                            insert("super".to_string(), true);
+                }
 
                 self.begin_scope();
                 self.scopes.last_mut().
@@ -111,6 +129,10 @@ impl<'a> Resolver<'a> {
                 }
 
                 self.end_scope();
+                if let ExprType::Variable { name: superclass_name } = &superclass.kind {
+                    self.end_scope();
+                }
+
                 self.current_class = enclosing_class;
             }
             _ => ()
@@ -153,6 +175,15 @@ impl<'a> Resolver<'a> {
             ExprType::Set { object, name, value } => {
                 self.resolve_expr(object, compiler);
                 self.resolve_expr(value, compiler);
+            }
+            ExprType::Super { keyword, method } => {
+                if self.current_class == ClassType::NONE {
+                    compiler.error_from_token(keyword.clone(), "Cannot use 'super' outside of a class.");
+                } else if self.current_class == ClassType::NONE {
+                    compiler.error_from_token(keyword.clone(), "Cannot use 'super' in a non-inheriting class.");
+                }
+
+                self.resolve_local(expr, keyword);
             }
             ExprType::This { keyword } => {
                 if self.current_class == ClassType::NONE {
@@ -203,6 +234,7 @@ impl<'a> Resolver<'a> {
         if let Some(scope) = self.scopes.last_mut() {
             if scope.contains_key(&token.get_lexeme()) {
                 compiler.error_from_token(token.clone(), "Already a variable with this name in this scope.");
+                return;
             }
             scope.insert(token.get_lexeme(), false);
         }
