@@ -1,37 +1,57 @@
 #![allow(unused)]
 use crate::chunk::{Chunk, OpCode};
-use crate::vm::{VirtualMachine};
+use crate::vm::{InterpretError, InterpretErrorType, VirtualMachine};
+use std::io::Write;
+use std::{env, fs, io, process};
 
 mod chunk;
 mod value;
 mod vm;
+mod compiler;
+mod scanner;
 
 fn main() {
 
-    let mut chunk: Chunk = Chunk::new();
+    let args: Vec<String> = env::args().collect();
+    match args.len() {
+        1 => repl(),
+        2 => run_file(args[1].clone()),
+        _ => {
+            eprintln!("Error! Usage:");
+            eprintln!("\tcargo run [path/to/script]");
+            process::exit(64);
+        }
+    }
+}
 
-    let mut constant: usize = chunk.add_constant(1.2);
-    chunk.write( OpCode::OP_CONSTANT as u8, 1);
-    chunk.write( constant as u8, 1);
+/// Read-Eval-Print Loop
+pub fn repl() {
+    let mut interpreter: VirtualMachine = VirtualMachine::new(Chunk::new());
+    loop {
+        print!("> ");
+        _ = io::stdout().flush();
 
-    constant = chunk.add_constant(3.4);
-    chunk.write( OpCode::OP_CONSTANT as u8, 1);
-    chunk.write( constant as u8, 1);
+        let mut input: String = String::new();
+        match io::stdin().read_line(&mut input) {
+            Ok(0) | Err(..) => break,
+            Ok(..) => interpreter.interpret(input)
+        };
+    }
+}
 
-    chunk.write( OpCode::OP_ADD as u8, 1);
+pub fn run_file(file_path: String) {
+    let source_text: String = match fs::read_to_string(file_path) {
+        Ok(s) => s,
+        Err(e) => std::process::exit(74)
+    };
 
-    constant = chunk.add_constant(5.6);
-    chunk.write( OpCode::OP_CONSTANT as u8, 1);
-    chunk.write( constant as u8, 1);
+    let mut interpreter: VirtualMachine = VirtualMachine::new(Chunk::new());
+    let interpret_result: Result<(), InterpretError> = interpreter.interpret(source_text);
 
-    chunk.write( OpCode::OP_DIVIDE as u8, 1);
-
-    chunk.write( OpCode::OP_NEGATE as u8, 1);
-
-    chunk.write( OpCode::OP_RETURN as u8, 2);
-
-    let mut vm: VirtualMachine = VirtualMachine::new(chunk);
-    vm.disassemble("Dump");
-
-    let _ = vm.interpret();
+    if let Err(interpret_error) = &interpret_result {
+        match interpret_error.get_kind() {
+            InterpretErrorType::COMPILE_ERROR => std::process::exit(65),
+            InterpretErrorType::RUNTIME_ERROR => std::process::exit(70),
+        }
+    }
 }

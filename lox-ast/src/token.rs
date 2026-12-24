@@ -307,7 +307,7 @@ impl<'a> Scanner<'a> {
                 '"' => self.scan_string(),
                 '0'..='9' => self.scan_digit(),
                 _ => {
-                    if c.is_alphabetic() {
+                    if c.is_alphabetic() || *c == '_' {
                         self.scan_identifier();
                     } else {
                         self.compiler.error(self.line, "Unexpected character")

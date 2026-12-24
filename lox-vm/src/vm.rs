@@ -1,4 +1,4 @@
-use crate::{chunk::{Chunk, OpCode}, value::Value};
+use crate::{chunk::{Chunk, OpCode}, compiler::compile, value::Value};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -27,6 +27,10 @@ impl InterpretError {
             msg
         }
     }
+
+    pub fn get_kind(&self) -> &InterpretErrorType {
+        &self.kind
+    }
 }
 
 pub struct VirtualMachine {
@@ -44,13 +48,9 @@ impl VirtualMachine {
         }
     }
 
-    pub fn interpret(&mut self) -> Result<(), InterpretError> {
-        let result = self.run();
-        match &result {
-            Ok(..) => (),
-            Err(err) => println!("{}", err.msg),
-        };
-        result
+    pub fn interpret(&mut self, source_code: String) -> Result<(), InterpretError> {
+        compile(source_code);
+        Ok(())
     }
 
     pub fn disassemble(&self, name: &str) {
