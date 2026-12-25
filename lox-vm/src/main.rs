@@ -7,8 +7,8 @@ use std::{env, fs, io, process};
 mod chunk;
 mod value;
 mod vm;
-mod compiler;
 mod scanner;
+mod parser;
 
 fn main() {
 
@@ -18,7 +18,7 @@ fn main() {
         2 => run_file(args[1].clone()),
         _ => {
             eprintln!("Error! Usage:");
-            eprintln!("\tcargo run [path/to/script]");
+            eprintln!("\tcargo run [--features debug_trace_execution,debug_print_code] -- [path/to/script]");
             process::exit(64);
         }
     }
@@ -26,7 +26,7 @@ fn main() {
 
 /// Read-Eval-Print Loop
 pub fn repl() {
-    let mut interpreter: VirtualMachine = VirtualMachine::new(Chunk::new());
+    let mut interpreter: VirtualMachine = VirtualMachine::new();
     loop {
         print!("> ");
         _ = io::stdout().flush();
@@ -45,7 +45,7 @@ pub fn run_file(file_path: String) {
         Err(e) => std::process::exit(74)
     };
 
-    let mut interpreter: VirtualMachine = VirtualMachine::new(Chunk::new());
+    let mut interpreter: VirtualMachine = VirtualMachine::new();
     let interpret_result: Result<(), InterpretError> = interpreter.interpret(source_text);
 
     if let Err(interpret_error) = &interpret_result {

@@ -4,7 +4,7 @@ use crate::scanner::TokenType::EOF;
 #[allow(non_camel_case_types)]
 pub enum TokenType {
     // Single-character tokens.
-    LEFT_PAREN, RIGHT_PAREN,
+    LEFT_PAREN = 0, RIGHT_PAREN,
     LEFT_BRACE, RIGHT_BRACE,
     COMMA, DOT, MINUS, PLUS,
     SEMICOLON, SLASH, STAR,
@@ -40,6 +40,14 @@ impl Token {
         }
     }
 
+    pub fn new_blank() -> Self {
+        Self {
+            kind: TokenType::ERROR,
+            lexeme: "<uninitialized token>".to_string(),
+            line: 1,
+        }
+    }
+
     pub fn get_kind(&self) -> TokenType {
         self.kind.clone()
     }
@@ -68,11 +76,18 @@ impl Scanner {
         }
     }
 
+    pub fn reload(&mut self, source_text: String) {
+        self.source_text = source_text.chars().collect();
+        self.start_index = 0;
+        self.current_index = 0;
+        self.line = 1;
+    }
+
     fn is_at_end(&self) -> bool {
         self.current_index >= self.source_text.len()
     }
 
-    fn advance(&mut self) -> Option<char> {
+    pub fn advance(&mut self) -> Option<char> {
         self.current_index += 1;
         self.source_text.get(self.current_index - 1).copied()
     }

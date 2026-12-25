@@ -4,13 +4,13 @@ use crate::value::{Value, ValueArray};
 #[repr(u8)]
 #[allow(non_camel_case_types)]
 pub enum OpCode {
-    OP_RETURN = 1,
-    OP_CONSTANT,
-    OP_NEGATE,
-    OP_ADD,
-    OP_SUBTRACT,
-    OP_MULTIPLY,
-    OP_DIVIDE,
+    RETURN = 0,
+    CONSTANT,
+    NEGATE,
+    ADD,
+    SUBTRACT,
+    MULTIPLY,
+    DIVIDE,
 }
 
 pub struct Chunk {
@@ -26,6 +26,12 @@ impl Chunk {
             lines: Vec::new(),
             values: ValueArray::new(),
         }
+    }
+
+    pub fn clear(&mut self) {
+        self.chunks.clear();
+        self.lines.clear();
+        self.values.clear();
     }
 }
 
@@ -78,13 +84,13 @@ impl Chunk
 
         let instruction: u8 = self.chunks[offset];
         match instruction {
-            x if x == OpCode::OP_RETURN as u8 => self.simple_instruction("OP_RETURN", offset),
-            x if x == OpCode::OP_CONSTANT as u8 => self.constant_instruction("OP_CONSTANT", offset),
-            x if x == OpCode::OP_NEGATE as u8 => self.simple_instruction("OP_NEGATE", offset),
-            x if x == OpCode::OP_ADD as u8 => self.simple_instruction("OP_ADD", offset),
-            x if x == OpCode::OP_SUBTRACT as u8 => self.simple_instruction("OP_SUBTRACT", offset),
-            x if x == OpCode::OP_MULTIPLY as u8 => self.simple_instruction("OP_MULTIPLY", offset),
-            x if x == OpCode::OP_DIVIDE as u8 => self.simple_instruction("OP_DIVIDE", offset),
+            x if x == OpCode::RETURN as u8 => self.simple_instruction("RETURN", offset),
+            x if x == OpCode::CONSTANT as u8 => self.constant_instruction("CONSTANT", offset),
+            x if x == OpCode::NEGATE as u8 => self.simple_instruction("NEGATE", offset),
+            x if x == OpCode::ADD as u8 => self.simple_instruction("ADD", offset),
+            x if x == OpCode::SUBTRACT as u8 => self.simple_instruction("SUBTRACT", offset),
+            x if x == OpCode::MULTIPLY as u8 => self.simple_instruction("MULTIPLY", offset),
+            x if x == OpCode::DIVIDE as u8 => self.simple_instruction("DIVIDE", offset),
             _ => {
                 println!("Unknown opcode {}", instruction);
                 offset + 1

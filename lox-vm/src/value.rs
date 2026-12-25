@@ -22,4 +22,8 @@ impl ValueArray {
     pub fn count(&self) -> usize {
         self.array.len()
     }
+
+    pub fn clear(&mut self) {
+        self.array.clear();
+    }
 }

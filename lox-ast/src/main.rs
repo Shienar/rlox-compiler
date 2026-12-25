@@ -18,8 +18,7 @@ fn main() {
     if args.len() > 2 {
         println!("Error!");
         println!("Usage:");
-        println!("\tcargo run");
-        println!("\tcargo run [script]");
+        println!("\tcargo run -- [path/to/script]");
         process::exit(1);
     }
 
